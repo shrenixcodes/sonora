@@ -2,8 +2,12 @@
  * Horizontal slider behaviour for the player's progress and volume bars.
  *
  * Drag anywhere on the bar (the pointer is captured, so the drag keeps going
- * past its ends), scroll the mouse wheel over it, or use the arrow keys when
- * it has focus. The value is exposed to CSS as `--value` (0 to 1).
+ * past its ends while the handle stays pinned to them), scroll the mouse wheel
+ * over it, or use the arrow keys when it has focus. The value is exposed to CSS
+ * as `--value` (0 to 1).
+ *
+ * A bar focused by a click or drag carries `is-pointer-focus`, so the focus
+ * ring is kept for keyboard users only.
  */
 
 export interface SliderOptions {
@@ -16,8 +20,6 @@ export interface SliderOptions {
   step: () => number;
   /** Spoken value, e.g. "1:23 of 3:45" or "40%". */
   valueText?: (ratio: number) => string;
-  /** Allow the handle to stretch beyond the ends while dragging. */
-  elastic?: boolean;
 }
 
 export interface Slider {
@@ -56,43 +58,21 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
     options.onCommit(value);
   };
 
-  const updateRubberbandPull = (clientX: number) => {
-    const rect = bar.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    let pull = 0;
-    if (clientX < rect.left) {
-      const over = clientX - rect.left;
-      pull = -Math.min(20, Math.pow(Math.abs(over), 0.7) * 1.2);
-    } else if (clientX > rect.right) {
-      const over = clientX - rect.right;
-      pull = Math.min(20, Math.pow(over, 0.7) * 1.2);
-    }
-    bar.style.setProperty("--rubberband-pull", `${pull.toFixed(1)}px`);
-  };
-
-  const clearRubberbandPull = () => {
-    bar.classList.add("is-rebounding");
-    bar.style.setProperty("--rubberband-pull", "0px");
-    setTimeout(() => {
-      bar.classList.remove("is-rebounding");
-    }, 320);
-  };
-
   bar.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
+    // Focused from script, the browser may treat it as keyboard focus and ring it.
+    bar.classList.add("is-pointer-focus");
     bar.focus({ preventScroll: true });
     bar.setPointerCapture(e.pointerId);
     dragging = true;
     bar.classList.add("is-dragging");
-    if (options.elastic !== false) updateRubberbandPull(e.clientX);
     show(ratioAt(e.clientX));
     options.onInput(value);
   });
 
   bar.addEventListener("pointermove", (e) => {
     if (!dragging) return;
-    if (options.elastic !== false) updateRubberbandPull(e.clientX);
     show(ratioAt(e.clientX));
     options.onInput(value);
   });
@@ -101,7 +81,6 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
     if (!dragging) return;
     dragging = false;
     bar.classList.remove("is-dragging");
-    if (options.elastic !== false) clearRubberbandPull();
     if (bar.hasPointerCapture(e.pointerId)) bar.releasePointerCapture(e.pointerId);
     options.onCommit(value);
   };
@@ -119,7 +98,10 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
     { passive: false },
   );
 
+  bar.addEventListener("blur", () => bar.classList.remove("is-pointer-focus"));
+
   bar.addEventListener("keydown", (e) => {
+    bar.classList.remove("is-pointer-focus");
     const step = options.step();
     const moves: Record<string, number> = {
       ArrowRight: step,

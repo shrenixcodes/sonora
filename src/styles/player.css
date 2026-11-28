@@ -357,8 +357,8 @@
 
 .player__progress-bar:hover::after,
 .player__volume-slider:hover::after,
-.player__progress-bar:focus-visible::after,
-.player__volume-slider:focus-visible::after,
+.player__progress-bar:focus-visible:not(.is-pointer-focus)::after,
+.player__volume-slider:focus-visible:not(.is-pointer-focus)::after,
 .is-dragging::after {
   transform: translate(-50%, -50%) scale(1);
 }
@@ -370,8 +370,8 @@
   background: var(--color-accent);
 }
 
-.player__progress-bar:focus-visible,
-.player__volume-slider:focus-visible {
+.player__progress-bar:focus-visible:not(.is-pointer-focus),
+.player__volume-slider:focus-visible:not(.is-pointer-focus) {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }

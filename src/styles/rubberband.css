@@ -41,37 +41,9 @@
   will-change: transform;
 }
 
-/* Sliders elastic overdrag */
-.player__progress-bar,
-.player__volume-slider {
-  --rubberband-pull: 0px;
-}
-
-.player__progress-bar::after,
-.player__volume-slider::after {
-  left: calc(var(--value) * 100% + var(--rubberband-pull, 0px)) !important;
-}
-
-.player__progress-fill,
-.player__volume-fill {
-  width: clamp(0px, calc(var(--value) * 100% + var(--rubberband-pull, 0px)), calc(100% + 24px)) !important;
-}
-
-.player__progress-bar.is-rebounding::after,
-.player__volume-slider.is-rebounding::after,
-.player__progress-bar.is-rebounding .player__progress-fill,
-.player__volume-slider.is-rebounding .player__volume-fill {
-  transition: left 0.32s cubic-bezier(0.175, 0.885, 0.32, 1.25),
-              width 0.32s cubic-bezier(0.175, 0.885, 0.32, 1.25) !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .rubberband-target,
-  .rubberband-target.is-rebounding,
-  .player__progress-bar.is-rebounding::after,
-  .player__volume-slider.is-rebounding::after,
-  .player__progress-bar.is-rebounding .player__progress-fill,
-  .player__volume-slider.is-rebounding .player__volume-fill {
+  .rubberband-target.is-rebounding {
     transform: none !important;
     transition: none !important;
   }
