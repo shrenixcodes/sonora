@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { attachSlider } from "../src/lib/slider";
 
-function setup(step = 0.1, elastic = true) {
+function setup(step = 0.1) {
   const bar = document.createElement("div");
   document.body.appendChild(bar);
   bar.getBoundingClientRect = () => ({ left: 100, width: 200, right: 300, top: 0, bottom: 10, height: 10, x: 100, y: 0, toJSON() {} });
@@ -11,7 +11,7 @@ function setup(step = 0.1, elastic = true) {
   bar.hasPointerCapture = vi.fn(() => true);
   const onInput = vi.fn();
   const onCommit = vi.fn();
-  const slider = attachSlider(bar, { label: "Volume", onInput, onCommit, step: () => step, elastic });
+  const slider = attachSlider(bar, { label: "Volume", onInput, onCommit, step: () => step });
   return { bar, slider, onInput, onCommit };
 }
 
@@ -34,15 +34,30 @@ describe("attachSlider", () => {
     expect(bar.style.getPropertyValue("--value")).toBe("1");
   });
 
-  it("keeps a non-elastic volume handle within its bounds and does not rebound", () => {
-    const { bar, onCommit } = setup(0.1, false);
+  it("keeps the handle on the bar when dragged past either end", () => {
+    const { bar, onCommit } = setup();
     bar.dispatchEvent(pointer("pointerdown", 150));
+    bar.dispatchEvent(pointer("pointermove", -400));
+    expect(bar.style.getPropertyValue("--value")).toBe("0");
     bar.dispatchEvent(pointer("pointermove", 900));
     bar.dispatchEvent(pointer("pointerup", 900));
     expect(bar.style.getPropertyValue("--value")).toBe("1");
-    expect(bar.style.getPropertyValue("--rubberband-pull")).toBe("");
+    // Nothing can push the handle or fill past the track.
+    expect(bar.getAttribute("style")).not.toContain("pull");
     expect(bar.classList.contains("is-rebounding")).toBe(false);
     expect(onCommit).toHaveBeenCalledWith(1);
+  });
+
+  it("rings the bar for keyboard focus only", () => {
+    const { bar } = setup();
+    bar.dispatchEvent(pointer("pointerdown", 150));
+    bar.dispatchEvent(pointer("pointerup", 150));
+    expect(bar.classList.contains("is-pointer-focus")).toBe(true);
+    bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    expect(bar.classList.contains("is-pointer-focus")).toBe(false);
+    bar.dispatchEvent(pointer("pointerdown", 150));
+    bar.dispatchEvent(new FocusEvent("blur"));
+    expect(bar.classList.contains("is-pointer-focus")).toBe(false);
   });
 
   it("ignores outside updates while dragging", () => {
