@@ -361,6 +361,27 @@ pub fn show_main_window_if_frontend_stalls<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// Brings the running Sonora forward when it is launched again (from the
+/// Start menu, a shortcut or the taskbar), instead of opening a second copy.
+/// Restoring a minimized window goes through the same window messages as a
+/// taskbar click, so the interface plays its usual entrance.
+pub fn bring_to_front<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    log::info!("Sonora was launched again; bringing the open window forward");
+    if window.is_minimized().unwrap_or(false) {
+        let _ = window.unminimize();
+    }
+    // Still hidden only while starting up: the frontend presents it after its
+    // first paint, so showing it early would flash an empty window.
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    let _ = window.set_ignore_cursor_events(false);
+    let _ = window.set_focus();
+}
+
 /// Starts the pointer sampler that keeps empty floating space click-through.
 pub fn start_click_through_sampler<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();

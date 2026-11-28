@@ -12,6 +12,10 @@ pub fn run() {
     env_logger::init();
 
     tauri::Builder::default()
+        // Registered first so a second launch exits before it builds anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            window_mode::bring_to_front(app);
+        }))
         .plugin(tauri_plugin_shell::init())
         .manage(audio_devices::AudioOutputState::default())
         .manage(window_mode::FloatingRegions::default())
