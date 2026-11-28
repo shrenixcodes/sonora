@@ -12,6 +12,9 @@ All notable changes to Sonora are documented in this file.
 - A failed play, pause, seek, or volume command is logged instead of replacing the player with "YouTube Music did not respond"; only a failed track load shows that error.
 - A song that fails to load shows a "Try again" link in the player that loads it again; pressing Play retries it too instead of resuming whatever the page last had.
 - The floating window can be dragged to another monitor, and Win+Left, Win+Right, and Snap Layouts place it instead of being undone.
+- Maximize and restore carry the real interface to its new size, with song rows, tables, and tiles travelling into place instead of the window going blank mid-animation.
+- Opening Sonora again from Windows search, the Start menu, a shortcut, or the taskbar brings the open window forward instead of starting a second copy.
+- Dragging the seek bar past either end keeps the handle inside the track, and a bar clicked with the mouse no longer shows the keyboard focus ring.
 
 ### Performance
 - The hidden YouTube Music player keeps only the smallest video stream, and High or Lossless no longer ask it for HD video.
