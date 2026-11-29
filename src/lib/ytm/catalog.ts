@@ -364,17 +364,13 @@ export class Catalog {
     return this.fetchTrackList({ kind: "history" });
   }
 
-  /** Syncs a track like / remove-like to YouTube Music. */
+  /** Likes or removes the like from a track on YouTube Music. Rejects when YouTube Music doesn't take it. */
   async rateTrack(videoId: string, isLiked: boolean): Promise<void> {
-    try {
-      await this.fetch({
-        kind: "rate",
-        videoId,
-        rating: isLiked ? "LIKE" : "INDIFFERENT",
-      });
-    } catch (err) {
-      console.warn("[catalog] failed to sync rating to YouTube Music:", err);
-    }
+    await this.fetch({
+      kind: "rate",
+      videoId,
+      rating: isLiked ? "LIKE" : "INDIFFERENT",
+    });
   }
 
   /** Playlists saved in the signed-in user's library. */

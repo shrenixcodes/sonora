@@ -223,6 +223,55 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
     expect(heart(playlistHost, "t1")!.getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("undoes a like or unlike YouTube Music turns down and says so in the player bar", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[1]]);
+    account.update(true);
+    await vi.waitFor(() => expect(likes.isLiked("t2")).toBe(true));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rateTrack = vi.spyOn(catalog, "rateTrack").mockRejectedValue(new Error("http-403"));
+
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const bar = createPlayer();
+    document.body.appendChild(bar);
+    playerEngine.emit("trackChange", tracks[0]);
+    const likeBtn = bar.querySelector<HTMLButtonElement>(".player__like-btn")!;
+
+    likeBtn.click();
+    // The heart answers at once, before YouTube Music does.
+    expect(likeBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(rateTrack).toHaveBeenCalledWith("t1", true);
+
+    await vi.waitFor(() => expect(likeBtn.getAttribute("aria-pressed")).toBe("false"));
+    expect(storage.isLiked("t1")).toBe(false);
+    const hint = bar.querySelector<HTMLElement>(".player-hint")!;
+    expect(hint.classList.contains("is-visible")).toBe(true);
+    expect(hint.textContent).toContain("Couldn't reach YouTube Music");
+
+    // An unlike that fails leaves the song liked, so it does not come back later.
+    expect(likes.toggle(tracks[1])).toBe(false);
+    await vi.waitFor(() => expect(likes.isLiked("t2")).toBe(true));
+    expect(rateTrack).toHaveBeenCalledWith("t2", false);
+  });
+
+  it("saves a like locally once YouTube Music takes it", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([]);
+    account.update(true);
+    let accept!: () => void;
+    vi.spyOn(catalog, "rateTrack").mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+
+    expect(likes.toggle(tracks[2])).toBe(true);
+    expect(likes.isLiked("t3")).toBe(true);
+    expect(storage.isLiked("t3")).toBe(false);
+    // A second press while YouTube Music is still answering is ignored.
+    expect(likes.toggle(tracks[2])).toBe(true);
+
+    accept();
+    await vi.waitFor(() => expect(storage.isLiked("t3")).toBe(true));
+    expect(likes.isLiked("t3")).toBe(true);
+  });
+
   it("keeps track-row heart buttons synced when like state changes from elsewhere", async () => {
     vi.spyOn(catalog, "search").mockResolvedValue({ filter: "songs", tracks: [tracks[0]] });
     searchQuery.set("track one");

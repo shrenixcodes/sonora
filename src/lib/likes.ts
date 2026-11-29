@@ -3,7 +3,9 @@
  *
  * Sonora keeps its own list of liked songs in storage. When signed in, songs
  * on the account's Liked Music playlist count as liked too, wherever a heart
- * is shown, and liking or unliking a song is sent to YouTube Music.
+ * is shown, and liking or unliking a song is sent to YouTube Music. The heart
+ * changes at once; if YouTube Music turns the change down, it changes back
+ * and `syncFailed` says so, rather than leaving the two disagreeing.
  */
 
 import type { Track } from "@/types/music";
@@ -18,9 +20,15 @@ export interface LikeChange {
   isLiked: boolean;
 }
 
-export class LikeService extends EventEmitter<{ change: LikeChange[] }> {
+export class LikeService extends EventEmitter<{
+  change: LikeChange[];
+  /** YouTube Music did not take a like or unlike, so it was undone. */
+  syncFailed: { track: Track; isLiked: boolean };
+}> {
   /** Songs on the signed-in account's Liked Music playlist. */
   private remote = new Set<string>();
+  /** Likes and unlikes YouTube Music has not answered yet, shown as already made. */
+  private readonly pending = new Map<string, boolean>();
   private loadRequest = 0;
 
   constructor() {
@@ -31,7 +39,7 @@ export class LikeService extends EventEmitter<{ change: LikeChange[] }> {
   }
 
   isLiked(trackId: string): boolean {
-    return storage.isLiked(trackId) || this.remote.has(trackId);
+    return this.pending.get(trackId) ?? (storage.isLiked(trackId) || this.remote.has(trackId));
   }
 
   /** True for a song liked only on YouTube Music, not in Sonora's own list. */
@@ -39,19 +47,36 @@ export class LikeService extends EventEmitter<{ change: LikeChange[] }> {
     return this.remote.has(trackId) && !storage.isLiked(trackId);
   }
 
-  /** Likes or unlikes a track in Sonora and, when signed in, on YouTube Music. */
+  /**
+   * Likes or unlikes a track in Sonora and, when signed in, on YouTube Music.
+   * Returns the state the heart shows now. A second press while YouTube Music
+   * is still answering the first is ignored.
+   */
   toggle(track: Track): boolean {
+    if (this.pending.has(track.id)) return this.isLiked(track.id);
     const like = !this.isLiked(track.id);
-    if (this.syncsWithYtm()) {
-      if (like) this.remote.add(track.id);
-      else this.remote.delete(track.id);
-      void catalog.rateTrack(track.id, like);
+    if (!this.syncsWithYtm()) {
+      this.saveLocally(track, like);
+      return this.isLiked(track.id);
     }
-    // Storage reports its own change, which reaches listeners through the
-    // constructor; a song only YouTube Music had liked needs reporting here.
-    if (storage.isLiked(track.id) !== like) storage.toggleLike(track);
-    else this.emitChanges([track.id]);
-    return this.isLiked(track.id);
+
+    this.pending.set(track.id, like);
+    this.emitChanges([track.id]);
+    catalog.rateTrack(track.id, like).then(
+      () => {
+        this.pending.delete(track.id);
+        if (like) this.remote.add(track.id);
+        else this.remote.delete(track.id);
+        this.saveLocally(track, like);
+      },
+      (err) => {
+        console.warn("[likes] YouTube Music did not take the change:", err);
+        this.pending.delete(track.id);
+        this.emitChanges([track.id]);
+        this.emit("syncFailed", { track, isLiked: like });
+      },
+    );
+    return like;
   }
 
   /** Replaces the known YouTube Music likes, such as with the list the Library just loaded. */
@@ -61,6 +86,12 @@ export class LikeService extends EventEmitter<{ change: LikeChange[] }> {
     const before = new Map([...touched].map((id) => [id, this.isLiked(id)]));
     this.remote = next;
     this.emitChanges([...touched].filter((id) => this.isLiked(id) !== before.get(id)));
+  }
+
+  /** Storage reports its own change, which reaches listeners through the constructor. */
+  private saveLocally(track: Track, like: boolean): void {
+    if (storage.isLiked(track.id) !== like) storage.toggleLike(track);
+    else this.emitChanges([track.id]);
   }
 
   private syncsWithYtm(): boolean {

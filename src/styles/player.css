@@ -697,10 +697,10 @@
   text-decoration-color: currentColor;
 }
 
-/* ── End-of-queue hint ──────────────────────────────────── */
-/* Rises over the player bar with its tail on the Next button. */
+/* ── Player hint ────────────────────────────────────────── */
+/* Rises over the player bar with its tail on the button it is about. */
 
-.queue-end-hint {
+.player-hint {
   --hint-x: 50%;
   position: absolute;
   left: var(--hint-x);
@@ -728,7 +728,7 @@
               visibility 0s linear var(--duration-normal);
 }
 
-.queue-end-hint.is-visible {
+.player-hint.is-visible {
   opacity: 1;
   visibility: visible;
   transform: translate(-50%, 0) scale(1);
@@ -738,7 +738,7 @@
 }
 
 /* The tail: a rotated square sharing the pill's surface and border. */
-.queue-end-hint::after {
+.player-hint::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -752,7 +752,7 @@
   transform: translateX(-50%) rotate(45deg);
 }
 
-.queue-end-hint__icon {
+.player-hint__icon {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -763,39 +763,39 @@
   color: var(--color-accent);
 }
 
-.queue-end-hint__icon svg {
+.player-hint__icon svg {
   width: 13px;
   height: 13px;
 }
 
-.queue-end-hint__title {
+.player-hint__title {
   font-weight: var(--weight-semibold);
 }
 
-.queue-end-hint__detail {
+.player-hint__detail {
   color: var(--color-text-secondary);
 }
 
-.queue-end-hint__detail::before {
+.player-hint__detail::before {
   content: "\00B7";
   margin-right: var(--space-2);
   color: var(--color-text-tertiary);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .queue-end-hint,
-  .queue-end-hint.is-visible {
+  .player-hint,
+  .player-hint.is-visible {
     transform: translate(-50%, 0);
     transition: opacity var(--duration-normal) linear, visibility 0s linear var(--duration-normal);
   }
 
-  .queue-end-hint.is-visible {
+  .player-hint.is-visible {
     transition: opacity var(--duration-normal) linear, visibility 0s;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .queue-end-hint {
+  .player-hint {
     background: var(--color-surface);
   }
 }
