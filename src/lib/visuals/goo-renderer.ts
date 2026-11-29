@@ -371,4 +371,12 @@ export class GooRenderer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
+
+  /** Frees the context and its GPU memory and removes the canvas; the renderer cannot draw again. */
+  dispose(): void {
+    if (!this.gl.isContextLost()) this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+    this.canvas.remove();
+  }
 }
