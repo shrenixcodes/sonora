@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { parseLrc, LyricsController } from "../src/lib/lyrics/synced-lyrics";
+import { parseLrc, LyricsController, withIntroBreak } from "../src/lib/lyrics/synced-lyrics";
 import { lyricsService } from "../src/lib/lyrics/providers";
 import type { Track } from "../src/types/music";
 
@@ -190,5 +190,37 @@ describe("LyricsController instrumental breaks", () => {
     expect(container.querySelector(".lyrics__line--pause")).toBeNull();
     expect(container.textContent).toContain("Just words");
     controller.destroy();
+  });
+});
+
+describe("LyricsController intro break", () => {
+  it("fills dots across a long intro before the first line", () => {
+    const container = document.createElement("div");
+    const controller = new LyricsController();
+    controller.bindContainer(container);
+    const lyrics = parseLrc("[00:20.00]First words\n[00:24.00]Second");
+    controller.setLyrics(lyrics);
+
+    const lines = container.querySelectorAll<HTMLElement>(".lyrics__line");
+    expect(lines).toHaveLength(3);
+    expect(lines[0].classList.contains("lyrics__line--pause")).toBe(true);
+    // The engine's copy is left alone.
+    expect(lyrics.lines).toHaveLength(2);
+
+    controller.updateTime(9.8);
+    expect(lines[0].classList.contains("lyrics__line--active")).toBe(true);
+    expect(lines[0].style.getPropertyValue("--pause-progress")).toBe("0.500");
+    controller.updateTime(20);
+    expect(container.querySelector(".lyrics__line--active")?.textContent).toBe("First words");
+    controller.destroy();
+  });
+
+  it("adds no intro break when singing starts soon or a break is already there", () => {
+    const soon = withIntroBreak(parseLrc("[00:03.00]Right away"));
+    expect(soon.lines).toHaveLength(1);
+    const marked = withIntroBreak(parseLrc("[00:00.00]\n[00:30.00]Late"));
+    expect(marked.lines).toHaveLength(2);
+    const plain = { trackId: "p", isSynced: false, lines: [{ timeMs: 9000, text: "Words" }], plainLyrics: "Words" };
+    expect(withIntroBreak(plain)).toBe(plain);
   });
 });
