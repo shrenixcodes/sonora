@@ -9,6 +9,13 @@ All notable changes to Sonora are documented in this file.
 ### Playback and interface
 - Updates no longer install by themselves at launch, which closed Sonora mid-song: a notice offers "Update now" or "Later", and says so if an install you started fails. **Settings → About Sonora → Install Updates Automatically** (off by default) brings back installing at launch.
 - Long intros in synced lyrics show filling dots until the first line, like other instrumental breaks.
+- Liked Music and long playlists load past the old limit of about 2,000 songs. If YouTube Music stops answering partway, the songs that arrived are kept and the Library says some are missing; hearts keep the likes they already knew, and a partly loaded playlist is fetched again next time.
+- A "You're offline" note shows while there is no network, then "You're back online" for a few seconds, and pages that failed to load meanwhile reload by themselves.
+- Settings shows the real WebView2 and Tauri versions in place of the "Production Ready" and "Lightweight" tags.
+
+### Performance
+- Now Playing hands its WebGL context back when it closes instead of leaving one behind on every visit, and its background recovers by itself after a GPU reset (sleep, driver update) instead of staying black.
+- Dragging the volume slider saves the setting once, when the drag ends, instead of on every movement.
 
 ### Documentation and maintenance
 - Added `pnpm filters:refresh`, which updates the bundled ad filter lists and their `NOTICE.txt` commits; the bundled lists are refreshed to 29 Nov 2026.
