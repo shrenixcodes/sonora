@@ -11,7 +11,8 @@ describe("version bump script", () => {
     for (const [file, pattern] of TARGETS as [string, RegExp][]) {
       const before = readFileSync(path.join(root, file), "utf8");
       const after = setVersion(before, pattern, "9.8.7");
-      const changed = after.split("\n").filter((line, i) => line !== before.split("\n")[i]);
+      const beforeLines = before.split("\n");
+      const changed = after.split("\n").filter((line, i) => line !== beforeLines[i]);
       expect(changed, file).toHaveLength(1);
       expect(changed[0], file).toContain("9.8.7");
     }
