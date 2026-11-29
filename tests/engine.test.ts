@@ -309,6 +309,22 @@ describe("PlaybackEngine with the YouTube Music bridge", () => {
     expect(sent.at(-1)).toEqual({ action: "volume", value: 0.8 });
   });
 
+  it("changes the volume live during a drag but saves it once, when the drag settles", () => {
+    const { engine, sent } = setup();
+    const changes: number[] = [];
+    const stop = storage.on("settingsChange", (settings) => changes.push(settings.volume));
+
+    for (const level of [0.7, 0.6, 0.5, 0.4]) engine.setVolume(level, { persist: false });
+    expect(sent.filter((c) => c.action === "volume").map((c) => c.value)).toEqual([0.7, 0.6, 0.5, 0.4]);
+    expect(engine.currentState.volume).toBe(0.4);
+    expect(changes).toEqual([]);
+
+    engine.setVolume(0.4);
+    expect(changes).toEqual([0.4]);
+    expect(storage.getSettings().volume).toBe(0.4);
+    stop();
+  });
+
   it("ignores sign-in reports, which carry no playback state", () => {
     const { engine } = setup();
     engine.playTrack(list[0], list);

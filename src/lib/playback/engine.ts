@@ -237,11 +237,15 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.send({ action: "seek", value: clamped });
   }
 
-  setVolume(volume: number): void {
+  /**
+   * Sets the volume. A drag calls this for every movement with `persist` off,
+   * so the level changes live but settings are saved once, when it settles.
+   */
+  setVolume(volume: number, { persist = true }: { persist?: boolean } = {}): void {
     const clamped = Math.max(0, Math.min(1, volume));
     this.state.volume = clamped;
     this.state.isMuted = clamped === 0;
-    storage.saveSettings({ volume: clamped });
+    if (persist) storage.saveSettings({ volume: clamped });
     this.send({ action: "volume", value: clamped });
     this.emit("stateChange", this.currentState);
   }

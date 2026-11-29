@@ -469,7 +469,7 @@ class PlayerBar {
 
     this.volumeSlider = attachSlider(volumeBar, {
       label: "Volume",
-      onInput: (ratio) => playerEngine.setVolume(ratio),
+      onInput: (ratio) => playerEngine.setVolume(ratio, { persist: false }),
       onCommit: (ratio) => playerEngine.setVolume(ratio),
       step: () => VOLUME_STEP,
       valueText: (ratio) => `${Math.round(ratio * 100)}%`,
