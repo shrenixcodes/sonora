@@ -1,7 +1,7 @@
 /**
  * LRC parser and synchronized lyrics manager.
  *
- * Parses standard LRC format strings ([mm:ss.xx] or [mm:ss.xxx]),
+ * Parses standard LRC format strings ([mm:ss], [mm:ss.x], [mm:ss.xx] or [mm:ss.xxx]),
  * matches current playback time to active lyrics line, and manages
  * auto-scroll without fighting user manual scrolling.
  */
@@ -12,8 +12,8 @@ export function parseLrc(lrcText: string, trackId = ""): LyricsData {
   const lines: LyricsLine[] = [];
   const rawLines = lrcText.split("\n");
 
-  // Regex matches [mm:ss.xx] or [mm:ss.xxx] or [mm:ss]
-  const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{2,3}))?\]/g;
+  // Matches [mm:ss], [mm:ss.x], [mm:ss.xx] and [mm:ss.xxx]
+  const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
 
   for (const raw of rawLines) {
     const trimmed = raw.trim();

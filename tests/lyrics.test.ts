@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { parseLrc, LyricsController } from "../src/lib/lyrics/synced-lyrics";
+import { lyricsService } from "../src/lib/lyrics/providers";
+import type { Track } from "../src/types/music";
 
 describe("parseLrc", () => {
   it("parses standard minute:second.hundredths timestamps", () => {
@@ -27,6 +29,15 @@ describe("parseLrc", () => {
       timeMs: 62120,
       text: "One minute line",
     });
+  });
+
+  it("keeps lines whose timestamps have one fractional digit or none", () => {
+    const parsed = parseLrc("[01:02.5]Tenths\n[00:03]Whole seconds\n[00:04.125]Milliseconds");
+    expect(parsed.lines).toEqual([
+      { timeMs: 3000, text: "Whole seconds" },
+      { timeMs: 4125, text: "Milliseconds" },
+      { timeMs: 62500, text: "Tenths" },
+    ]);
   });
 
   it("parses multiple timestamps per line and sorts chronologically", () => {
@@ -96,5 +107,43 @@ describe("LyricsController auto-scroll lock", () => {
 
     controller.destroy();
     vi.useRealTimers();
+  });
+});
+
+describe("LyricsService lookups", () => {
+  const song = (id: string): Track => ({ id, title: `Title ${id}`, artist: "Artist", duration: 180, artworkUrl: "" });
+  const reply = (status: number, body: unknown = null) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("asks again after a failed or slow lookup instead of remembering no lyrics", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi.fn().mockRejectedValueOnce(new DOMException("Timed out", "TimeoutError"));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await lyricsService.getLyrics(song("retry-1"))).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(reply(200, { syncedLyrics: "[00:01.00]Back again" }));
+    const lyrics = await lyricsService.getLyrics(song("retry-1"));
+    expect(lyrics?.lines[0].text).toBe("Back again");
+  });
+
+  it("asks again after a server error", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply(503)).mockResolvedValueOnce(reply(200, []));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await lyricsService.getLyrics(song("retry-2"))).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(reply(200, { plainLyrics: "Now found" }));
+    expect((await lyricsService.getLyrics(song("retry-2")))?.plainLyrics).toBe("Now found");
+  });
+
+  it("remembers a song LRCLIB has no lyrics for", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(reply(404)).mockResolvedValueOnce(reply(200, []));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await lyricsService.getLyrics(song("none-1"))).toBeNull();
+    expect(await lyricsService.getLyrics(song("none-1"))).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
