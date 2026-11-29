@@ -15,7 +15,7 @@
   <sub>Liquid splash intro revealing Sonora's floating window, adaptive artwork backdrop, and synced lyrics (<em>Joji — LOVE YOU LESS</em>).</sub>
 </div>
 
-Sonora combines a vanilla TypeScript interface and WebGL ambience with a Tauri 2 / Rust desktop shell. Playback and catalog requests run through the official YouTube Music web app inside an isolated WebView2 profile. Sonora is a community project and is not affiliated with or endorsed by Google or YouTube Music.
+Sonora combines a vanilla TypeScript interface and WebGL ambience with a Tauri 2 / Rust desktop shell. Playback and catalog requests run through the official YouTube Music web app in a hidden window that shares Sonora's WebView2 engine. Sonora is a community project and is not affiliated with or endorsed by Google or YouTube Music.
 
 > **Windows-only desktop target:** Sonora targets **Windows 10 / 11 (x64)** with Microsoft Edge WebView2. `pnpm dev` runs the frontend UI in a browser for layout work, while playback, Google account access, ad filtering, Windows SMTC media keys, click-through floating mode, and per-app audio output routing require the native Windows application.
 
@@ -142,7 +142,7 @@ If `pnpm` is not installed yet, run `npm install --global pnpm@12.21.0` (or enab
 
 ## Configuration & Theme Portability
 
-All user preferences (`sonora:settings`), liked track caches (`sonora:liked_tracks`), local playlists (`sonora:playlists`), listening history (`sonora:history`, up to 200 tracks), and queue state (`sonora:queue`) are stored locally, while your YouTube Music sign-in session lives in an isolated WebView2 profile.
+All user preferences (`sonora:settings`), liked track caches (`sonora:liked_tracks`), local playlists (`sonora:playlists`), listening history (`sonora:history`, up to 200 tracks), and queue state (`sonora:queue`) are stored locally, and your YouTube Music sign-in is kept as cookies in Sonora's WebView2 profile, readable only by YouTube Music's own pages.
 
 **Settings → Appearance Studio → Theme Configuration** exports and imports `sonora-theme.json` containing appearance keys only (`theme`, `accentColor`, `ambientMode`, `ambientFpsLimit`, `ambientIntensity`, `density`, `lyricsFontSize`):
 

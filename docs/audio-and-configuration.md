@@ -70,4 +70,4 @@ Example (`sunset-tape.json`, also under [docs/design/presets/](design/presets/su
   * `sonora:playlists` — local Sonora playlists (distinct from YouTube Music account playlists)
   * `sonora:history` — listening history (capped at 200 items)
   * `sonora:queue`, `sonora:last_track` — queue persistence
-* **Isolated WebView2 profile & ad-filter cache:** Google sign-in cookies and cached ad-filter lists stay inside Sonora's local Windows application data directories. Never attach exported profiles or logs containing account details to public bug reports.
+* **WebView2 profile & ad-filter cache:** Google sign-in cookies and cached ad-filter lists stay inside Sonora's local Windows application data directories. Never attach exported profiles or logs containing account details to public bug reports.

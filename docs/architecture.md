@@ -18,7 +18,7 @@ flowchart LR
 ## Two-Window Security Model
 
 * **`main` window ([default.json](../src-tauri/capabilities/default.json)):** Runs the bundled frontend with CSP restricting external connections to `'self'`, Tauri IPC (`ipc:` / `http://ipc.localhost`), and `https://lrclib.net`. Artwork images load from Google/YouTube CDN origins (`lh3.googleusercontent.com`, `yt3.googleusercontent.com`, `yt3.ggpht.com`, `*.ytimg.com`).
-* **`ytm` window ([ytm-bridge.json](../src-tauri/capabilities/ytm-bridge.json)):** Loads `https://music.youtube.com/` in its own isolated WebView2 profile so Google sign-in stays separate from the main app. Its capability grants **only** `allow-ytm-report` and `allow-ytm-response` on `https://music.youtube.com/*`. Closing the sign-in window hides it rather than terminating playback; exiting `main` closes the application ([lib.rs](../src-tauri/src/lib.rs)).
+* **`ytm` window ([ytm-bridge.json](../src-tauri/capabilities/ytm-bridge.json)):** Loads `https://music.youtube.com/` in a hidden window on the same WebView2 engine and profile as `main`, so the two share one set of browser processes ([shared_profile.rs](../src-tauri/src/shared_profile.rs)). The two pages are different origins in separate renderer processes, so neither can read the other's cookies or storage, and `main`'s content security policy blocks requests to Google. Signing out deletes the cookies and YouTube Music's site storage only, never the interface's data. Its capability grants **only** `allow-ytm-report` and `allow-ytm-response` on `https://music.youtube.com/*`. Closing the sign-in window hides it rather than terminating playback; exiting `main` closes the application ([lib.rs](../src-tauri/src/lib.rs)).
 
 ## Native Tauri Commands & Subsystems
 
