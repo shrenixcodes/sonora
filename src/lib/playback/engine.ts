@@ -497,14 +497,13 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     );
   }
 
+  /**
+   * Follows a track the page started by itself. It joins the queue right after
+   * the track it followed, so Previous goes back to that track and a restart
+   * reopens on the song that was actually playing.
+   */
   private adoptTrack(report: YtmState): void {
-    const known = this.queue.all.find((t) => t.id === report.videoId);
-    if (known) {
-      this.queue.jumpTo(known.id);
-      this.setCurrent(known);
-      return;
-    }
-    this.setCurrent({
+    const track = this.queue.all.find((t) => t.id === report.videoId) ?? {
       id: report.videoId!,
       title: report.title!,
       artist: report.artist ?? "",
@@ -512,7 +511,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       // See reportCorrectsCurrentTrack: only "track" reports are trusted for length.
       duration: report.reason === "track" ? Math.round(report.duration) : 0,
       artworkUrl: report.artworkUrl ?? "",
-    });
+    };
+    this.queue.adopt(track);
+    this.setCurrent(track);
   }
 
   /* ── Internals ────────────────────────────────────────── */
@@ -592,7 +593,11 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     } else if (lastTrack) {
       this.queue.set([lastTrack], lastTrack);
     }
-    const restoredTrack = this.queue.current ?? lastTrack;
+    // Queues saved before autoplayed songs joined the queue can end before the
+    // song that was actually playing. The saved track also carries the title
+    // and length YouTube Music corrected while it played.
+    if (lastTrack && this.queue.current?.id !== lastTrack.id) this.queue.adopt(lastTrack);
+    const restoredTrack = lastTrack ?? this.queue.current;
     if (restoredTrack) {
       this.state.currentTrack = restoredTrack;
       this.state.status = "paused";

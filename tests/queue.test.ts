@@ -28,6 +28,24 @@ describe("PlayQueue in order", () => {
     expect(q.previous("off")?.id).toBe("c");
   });
 
+  it("adopts an outside track right after the current one, and jumps to a queued one", () => {
+    const q = new PlayQueue();
+    q.set(tracks, tracks[1]);
+
+    q.adopt(track("x"));
+    expect(q.current?.id).toBe("x");
+    expect(ids(q.upcoming)).toEqual(["c", "d", "e"]);
+    expect(q.previous("off")?.id).toBe("b");
+
+    q.adopt(tracks[3]);
+    expect(q.current?.id).toBe("d");
+    expect(q.all).toHaveLength(6);
+
+    const empty = new PlayQueue();
+    empty.adopt(track("y"));
+    expect(empty.current?.id).toBe("y");
+  });
+
   it("stops at the end unless repeating the whole queue", () => {
     const q = new PlayQueue();
     q.set(tracks, tracks[4]);

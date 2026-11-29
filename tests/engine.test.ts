@@ -185,6 +185,51 @@ describe("PlaybackEngine with the YouTube Music bridge", () => {
     expect(engine.currentState.currentTime).toBe(0.5);
   });
 
+  describe("after YouTube Music's autoplay takes over", () => {
+    function playIntoAutoplay() {
+      const first = setup();
+      storage.saveSettings({ ...storage.getSettings(), autoPlayNext: true });
+      first.engine.playTrack(list[2], list);
+      first.engine.handleBridgeState(report({ reason: "play", videoId: "ccccccccccc" }));
+      first.engine.handleBridgeState(
+        report({ reason: "track", videoId: "zzzzzzzzzzz", title: "Radio pick", artist: "Someone", currentTime: 1 }),
+      );
+      return first;
+    }
+
+    it("goes back to the song autoplay followed", () => {
+      const { engine, sent } = playIntoAutoplay();
+      expect(engine.currentTrack?.id).toBe("zzzzzzzzzzz");
+
+      engine.previous();
+      expect(sent.at(-1)).toEqual({ action: "load", value: "ccccccccccc" });
+      expect(engine.currentTrack?.id).toBe("ccccccccccc");
+      expect(engine.upcoming.map((t) => t.id)).toEqual(["zzzzzzzzzzz"]);
+    });
+
+    it("reopens on the autoplayed song after a restart", () => {
+      playIntoAutoplay();
+      window.dispatchEvent(new Event("pagehide"));
+
+      const second = setup();
+      expect(second.engine.currentTrack).toMatchObject({ id: "zzzzzzzzzzz", title: "Radio pick" });
+      expect(second.engine.upcoming).toEqual([]);
+
+      second.engine.previous();
+      expect(second.engine.currentTrack?.id).toBe("ccccccccccc");
+    });
+
+    it("reopens on the autoplayed song from a queue saved before it joined the queue", () => {
+      storage.saveQueue({ tracks: list, order: [0, 1, 2], position: 2 });
+      storage.saveLastTrack({ ...track("zzzzzzzzzzz"), title: "Radio pick" });
+
+      const { engine } = setup();
+      expect(engine.currentTrack?.id).toBe("zzzzzzzzzzz");
+      engine.previous();
+      expect(engine.currentTrack?.id).toBe("ccccccccccc");
+    });
+  });
+
   it("plays in the shuffled order that Up next shows", () => {
     const { engine, sent } = setup();
     engine.playTrack(list[0], list);
