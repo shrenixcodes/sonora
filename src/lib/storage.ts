@@ -40,6 +40,38 @@ export interface SavedQueueState {
   position?: number;
 }
 
+/** Already-played tracks a capped queue keeps before the current one, so Previous still works. */
+const SAVED_QUEUE_HISTORY = 50;
+
+/**
+ * Fits a queue into MAX_SAVED_QUEUE_TRACKS. A longer one keeps a window of its
+ * play order around the current track, so it reopens where it was instead of
+ * at the first song.
+ */
+export function capSavedQueue(state: SavedQueueState): SavedQueueState {
+  const { tracks, order, position } = state;
+  if (tracks.length <= MAX_SAVED_QUEUE_TRACKS) return { tracks, order, position };
+
+  const validOrder =
+    Array.isArray(order) &&
+    order.length === tracks.length &&
+    Number.isInteger(position) &&
+    position! >= 0 &&
+    position! < order.length;
+  if (!validOrder) return { tracks: tracks.slice(0, MAX_SAVED_QUEUE_TRACKS) };
+
+  const start = Math.max(0, Math.min(position! - SAVED_QUEUE_HISTORY, order.length - MAX_SAVED_QUEUE_TRACKS));
+  const window = order.slice(start, start + MAX_SAVED_QUEUE_TRACKS);
+  // Kept tracks stay in list order; the saved order still plays them as before.
+  const kept = [...window].sort((a, b) => a - b);
+  const remap = new Map(kept.map((oldIndex, newIndex) => [oldIndex, newIndex]));
+  return {
+    tracks: kept.map((i) => tracks[i]),
+    order: window.map((i) => remap.get(i)!),
+    position: position! - start,
+  };
+}
+
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: "dark",
   accentColor: null,
@@ -134,17 +166,16 @@ class StorageService extends EventEmitter<StorageEvents> {
     return this.readLikedCache().ids.has(trackId);
   }
 
+  /** Likes or unlikes a track and returns whether it is liked now. A change that cannot be saved is not made. */
   toggleLike(track: Track): boolean {
     const liked = this.getLikedTracks();
     const idx = liked.findIndex((t) => t.id === track.id);
-    let isNowLiked = false;
+    const wasLiked = idx !== -1;
 
-    if (idx !== -1) {
+    if (wasLiked) {
       liked.splice(idx, 1);
-      isNowLiked = false;
     } else {
       liked.unshift({ ...track, isLiked: true, addedAt: Date.now() });
-      isNowLiked = true;
     }
 
     try {
@@ -152,12 +183,13 @@ class StorageService extends EventEmitter<StorageEvents> {
       localStorage.setItem(STORAGE_KEYS.LIKED_TRACKS, serialized);
       this.likedCache = { raw: serialized, tracks: liked, ids: new Set(liked.map((t) => t.id)) };
     } catch (err) {
+      // Reporting the change anyway would show a heart that is gone after a restart.
       console.error("[Storage] Failed to save liked tracks:", err);
-      this.likedCache = null;
+      return wasLiked;
     }
 
-    this.emit("likeChange", { trackId: track.id, isLiked: isNowLiked, track });
-    return isNowLiked;
+    this.emit("likeChange", { trackId: track.id, isLiked: !wasLiked, track });
+    return !wasLiked;
   }
 
   getHistory(): Track[] {
@@ -281,12 +313,7 @@ class StorageService extends EventEmitter<StorageEvents> {
         localStorage.removeItem(STORAGE_KEYS.QUEUE);
         return;
       }
-      const tracks = state.tracks.slice(0, MAX_SAVED_QUEUE_TRACKS);
-      const payload: SavedQueueState =
-        state.tracks.length <= MAX_SAVED_QUEUE_TRACKS
-          ? { tracks, order: state.order, position: state.position }
-          : { tracks };
-      localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(payload));
+      localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(capSavedQueue(state)));
     } catch (err) {
       console.error("[Storage] Failed to save queue:", err);
     }
