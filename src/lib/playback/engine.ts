@@ -377,20 +377,15 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
           this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
         }
       } else {
-        const isConfirmedCurrentTrack =
-          (report.videoId && report.videoId === this.pendingId) ||
-          (report.title &&
-            this.state.currentTrack &&
-            report.title.trim().toLowerCase() === this.state.currentTrack.title.trim().toLowerCase()) ||
-          (!report.videoId && !report.paused && report.currentTime > 0);
-
-        if (isConfirmedCurrentTrack) {
+        // Only the video id identifies a load. Titles repeat across versions of
+        // a song, and a report without an id may still describe the last one.
+        if (report.videoId === this.pendingId) {
           this.pendingId = null;
           this.isRepeatingCurrent = false;
           this.clearLoadTimer();
           // A load can leave the page on its own saved volume; put ours back.
           this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
-        } else if (!this.isRepeatingCurrent && report.title && this.pageIsOnAnotherTrack(report)) {
+        } else if (!this.isRepeatingCurrent && report.videoId && report.title && this.pageIsOnAnotherTrack(report)) {
           this.pendingId = null;
           this.isRepeatingCurrent = false;
           this.clearLoadTimer();
@@ -495,7 +490,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       !report.ad &&
       (report.reason === "track" || report.reason === "time") &&
       !!current &&
-      (!report.videoId || report.videoId === current.id) &&
+      // Without an id, only a settled report is known to be about this track.
+      (report.videoId ? report.videoId === current.id : this.pendingId === null) &&
       !!report.title &&
       (report.title !== current.title || (!!report.artist && report.artist !== current.artist))
     );

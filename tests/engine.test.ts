@@ -164,22 +164,23 @@ describe("PlaybackEngine with the YouTube Music bridge", () => {
     expect(engine.currentState.currentTime).toBe(12);
   });
 
-  it("confirms playback when the page reports matching title or active playback without videoId", () => {
+  it("confirms a load only when the page reports the requested video id", () => {
     const { engine } = setup();
     engine.playTrack(list[0], list);
     expect(engine.currentState.status).toBe("loading");
 
+    // Another version of the song with the same title is not the one asked for.
     engine.handleBridgeState(
-      report({
-        reason: "play",
-        videoId: null,
-        title: "Song aaaaaaaaaaa",
-        artist: "Artist",
-        currentTime: 0.5,
-        paused: false,
-      }),
+      report({ reason: "play", videoId: "aaaaaaaaaa2", title: "Song aaaaaaaaaaa", currentTime: 0.5 }),
     );
+    expect(engine.currentState.status).toBe("loading");
 
+    // A playing report without an id can still be about the previous song.
+    engine.handleBridgeState(report({ reason: "time", videoId: null, title: "Old song", currentTime: 80 }));
+    expect(engine.currentState.status).toBe("loading");
+    expect(engine.currentTrack?.title).toBe("Song aaaaaaaaaaa");
+
+    engine.handleBridgeState(report({ reason: "play", videoId: "aaaaaaaaaaa", currentTime: 0.5 }));
     expect(engine.currentState.status).toBe("playing");
     expect(engine.currentState.currentTime).toBe(0.5);
   });
