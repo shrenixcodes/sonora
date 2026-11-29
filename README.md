@@ -89,7 +89,7 @@ Color tokens, presets, and capture guidelines live in [DESIGN.md](DESIGN.md), [d
 - **Windows Media Controls (SMTC):** Supports keyboard hardware media keys and Windows lock-screen / overlay transport controls.
 
 ### Lyrics & Now Playing
-- **Synchronized Lyrics:** Fetches timed and plain lyrics from [LRCLIB](https://lrclib.net/) with click-to-seek navigation and configurable text sizes (`Small`, `Medium`, `Large`, or `Off` for centered enlarged artwork).
+- **Synchronized Lyrics:** Fetches timed and plain lyrics from [LRCLIB](https://lrclib.net/) with click-to-seek navigation and configurable text sizes (`Small`, `Medium`, `Large`, or `Off` for centered enlarged artwork). Instrumental breaks show dots that fill until the next line, and a `−0.5` / `+0.5` timing nudge beside the quality label shifts lyrics that run early or late, remembered per song.
 - **Immersive Fullscreen:** Toggle fullscreen presentation from Now Playing (`Esc` to exit) with live audio quality badge access.
 
 ### Audio Quality, Mastering & Per-App Routing
