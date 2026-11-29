@@ -15,6 +15,10 @@ All notable changes to Sonora are documented in this file.
 - Maximize and restore carry the real interface to its new size, with song rows, tables, and tiles travelling into place instead of the window going blank mid-animation.
 - Opening Sonora again from Windows search, the Start menu, a shortcut, or the taskbar brings the open window forward instead of starting a second copy.
 - Dragging the seek bar past either end keeps the handle inside the track, and a bar clicked with the mouse no longer shows the keyboard focus ring.
+- Songs YouTube Music autoplays join the queue after the song they followed, so Previous goes back to that song and a restart reopens on the song that was actually playing.
+- A song only counts as loaded once YouTube Music reports its video ID, so another version with the same title, or a stale report about the previous song, no longer passes for it.
+- A like that cannot be saved leaves the heart unchanged instead of showing a like that is gone after a restart.
+- Queues longer than 500 songs are saved as the 500 around the current song, keeping their play order, so they reopen where you were instead of at the first song.
 
 ### Security
 - The updater only installs `.exe` assets from Sonora's own GitHub releases, checks every download redirect against GitHub's release storage hosts, and refuses to run an installer whose SHA-256 does not match the digest GitHub lists for it. Releases without a digest open the release page instead.
