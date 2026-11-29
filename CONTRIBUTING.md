@@ -35,6 +35,8 @@ pnpm tauri:build
 
 To change the app version, run `pnpm version:bump <major.minor.patch>`; it updates `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, and the frontend fallback together.
 
+Before a release, run `pnpm filters:refresh` to update the ad filter lists bundled in `src-tauri/filters/` and the commits named in their `NOTICE.txt`. Sonora downloads fresh lists by itself once a day; the bundled copies are what it uses on first launch and whenever that download fails.
+
 Describe the problem, the final behavior, and the checks you ran in your pull request. If a check cannot run in your environment, explain why. For UI changes, include a genuine capture from the Windows app with account details and personal listening data removed (see [the capture guide](docs/design/captures.md)).
 
 ## Design
