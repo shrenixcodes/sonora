@@ -97,6 +97,25 @@ const RETRYABLE = new Set(["not-ready", "timeout", "send-failed"]);
 const MIN_STRONG_SONG_MATCHES = 2;
 const STRONG_SONG_WINDOW = 5;
 
+/**
+ * Home, Explore and artist pages always have something on them. When YouTube
+ * Music answers but nothing can be read, its data has most likely changed
+ * shape, and saying so beats showing an empty page.
+ */
+export const UNREADABLE_MESSAGE =
+  "YouTube Music changed how it sends this page, so Sonora can't read it yet. An update to Sonora will fix this.";
+
+function unreadable(what: string): CatalogError {
+  console.warn(`[catalog] could not read YouTube Music's ${what}; its data may have changed`);
+  return new CatalogError(UNREADABLE_MESSAGE, "unreadable");
+}
+
+/** True when the response carries page content at all, as every real Home, Explore or artist page does. */
+function hasContent(response: unknown): boolean {
+  const contents = (response as { contents?: unknown } | null)?.contents;
+  return !!contents && typeof contents === "object" && Object.keys(contents).length > 0;
+}
+
 function tokenizeQuery(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
@@ -250,6 +269,7 @@ export class Catalog {
     }
     const response = await this.fetch(filtered ? { kind: "home", params: options.params } : { kind: "home" });
     const page: HomePage = { chips: parseHomeChips(response), shelves: parseHomeShelves(response) };
+    if (page.shelves.length === 0 && hasContent(response)) throw unreadable("Home");
     const more = parseContinuation(response);
     if (more) page.more = more;
     this.homePages.set(page, 1);
@@ -313,6 +333,9 @@ export class Catalog {
 
     const response = await this.fetch({ kind: "artist", id });
     const page = parseArtistPage(response, id, fallbackName);
+    if (page.topSongs.length === 0 && page.shelves.length === 0 && hasContent(response)) {
+      throw unreadable("artist page");
+    }
     this.artists.set(id, { page, at: this.now() });
     return page;
   }
@@ -320,7 +343,9 @@ export class Catalog {
   /** YouTube Music's Explore page: new releases, charts and trending. */
   async getExplore(): Promise<HomeShelf[]> {
     if (this.explore && this.now() - this.explore.at < HOME_TTL_MS) return this.explore.shelves;
-    const shelves = parseHomeShelves(await this.fetch({ kind: "explore" }));
+    const response = await this.fetch({ kind: "explore" });
+    const shelves = parseHomeShelves(response);
+    if (shelves.length === 0 && hasContent(response)) throw unreadable("Explore page");
     this.explore = { shelves, at: this.now() };
     return shelves;
   }
