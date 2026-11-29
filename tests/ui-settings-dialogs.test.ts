@@ -53,7 +53,7 @@ describe("UI navigation, dialogs, theme scoping, and player keyboard accessibili
     isTauriMock.mockReturnValue(true);
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "get_app_info") return { name: "Sonora", version: "0.7.1" };
-      if (cmd === "get_platform_info") return { os: "windows", arch: "x64" };
+      if (cmd === "get_platform_info") return { os: "windows", arch: "x64", webview: "143.0.3650.75", tauri: "2.12.7" };
       if (cmd === "check_for_updates") {
         return {
           currentVersion: "0.7.1",
@@ -81,6 +81,11 @@ describe("UI navigation, dialogs, theme scoping, and player keyboard accessibili
       expect(host.textContent).toContain("Version 0.7.1 (Windows x64 Native)");
     });
     expect(host.textContent).not.toContain("Version 0.1.0");
+    // Real build details instead of decorative labels.
+    const tags = Array.from(host.querySelectorAll<HTMLElement>(".settings__tag")).map((tag) => tag.textContent);
+    expect(tags).toEqual(expect.arrayContaining(["WebView2 143.0.3650.75", "Tauri 2.12.7"]));
+    expect(host.textContent).not.toContain("Production Ready");
+    expect(host.textContent).not.toContain("Lightweight");
 
     const checkBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Check for Updates")!;
     expect(checkBtn).toBeDefined();
