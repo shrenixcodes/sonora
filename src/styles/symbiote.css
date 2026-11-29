@@ -149,3 +149,9 @@ html[data-reduce-motion="true"] .symbiote-canvas,
 html[data-reduce-motion="true"] .symbiote-flyer {
   display: none !important;
 }
+
+/* reset.css makes canvases display: block, which would otherwise override
+   [hidden] and leave the idle canvas composited over the whole window. */
+.symbiote-canvas[hidden] {
+  display: none;
+}

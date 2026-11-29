@@ -160,6 +160,8 @@ export const SEQUENCE_MAX_MS = 2800;
 const PRIME_TIMEOUT_MS = 5000;
 /** The shell's fade-out before a minimize (matches the CSS transition). */
 const MINIMIZE_FADE_MS = 120;
+/** How long the liquid's WebGL context outlives an animation before its memory is freed. */
+export const LIQUID_IDLE_MS = 4000;
 
 /** Panels that are revealed by their own tendrils. */
 export const PIECE_SELECTORS = [
@@ -1363,8 +1365,35 @@ let awaitingRestore = false;
 
 let renderer: GooRenderer | null = null;
 let rendererUnavailable = false;
+let releaseTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** The shared liquid canvas, created once and kept hidden between animations. */
+function cancelLiquidRelease(): void {
+  if (releaseTimer) {
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+  }
+}
+
+function releaseLiquid(): void {
+  cancelLiquidRelease();
+  renderer?.dispose();
+  renderer = null;
+}
+
+/**
+ * Frees the liquid's WebGL context (about 20 MB) shortly after it was last
+ * used. It is kept while the window is minimized, so the restore starts warm.
+ */
+function scheduleLiquidRelease(): void {
+  cancelLiquidRelease();
+  if (!renderer) return;
+  releaseTimer = setTimeout(() => {
+    releaseTimer = null;
+    if (!active && !awaitingRestore) releaseLiquid();
+  }, LIQUID_IDLE_MS);
+}
+
+/** The shared liquid canvas: created on demand, kept hidden between animations, freed when idle. */
 function liquidRenderer(): GooRenderer | null {
   if (renderer?.lost) {
     renderer.canvas.remove();
@@ -1390,6 +1419,7 @@ function warmShadersNow(): void {
   if (!goo) return;
   goo.resize(window.innerWidth || 1024, window.innerHeight || 768);
   goo.warmUp();
+  scheduleLiquidRelease();
 }
 
 /** Compiles the liquid shaders while idle after launch finishes so startup never stutters. */
@@ -1471,6 +1501,7 @@ function play(kind: "restore" | "launch", mode: RevealMode): Promise<void> {
   active = run;
   scene.flyers.forEach((f) => document.body.appendChild(f.el));
 
+  cancelLiquidRelease();
   const goo = liquidRenderer();
   if (goo) {
     const colors = liquidColors(liquidPalette, readAccent());
@@ -1529,6 +1560,7 @@ export function stopSymbiote(): void {
   if (renderer) {
     renderer.clear();
     renderer.canvas.hidden = true;
+    scheduleLiquidRelease();
   }
   const root = document.documentElement;
   root.classList.remove("app--restoring");
@@ -1632,6 +1664,7 @@ function settle(): Promise<void> {
 /** Resets internal state (tests). */
 export function resetSymbioteState(): void {
   stopSymbiote();
+  releaseLiquid();
   unprime();
   lastRestore = 0;
   lastMode = null;
@@ -1651,12 +1684,15 @@ export function initRestoreAnimation(): void {
   const onHidden = () => {
     if (active) stopSymbiote();
     awaitingRestore = true;
-    if (!shouldReduceMotion()) primeShell();
+    if (shouldReduceMotion()) return;
+    primeShell();
+    // Compile the liquid while nobody is looking, so the restore starts without a hitch
+    setTimeout(warmShadersNow, 0);
   };
   const onBack = () => {
     if (!awaitingRestore) return;
     awaitingRestore = false;
-    triggerRestoreAnimation();
+    if (!triggerRestoreAnimation()) scheduleLiquidRelease();
   };
 
   rememberWindowPosition();
