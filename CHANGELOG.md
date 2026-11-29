@@ -16,7 +16,7 @@ All notable changes to Sonora are documented in this file.
 ### Performance
 - Now Playing hands its WebGL context back when it closes instead of leaving one behind on every visit, and its background recovers by itself after a GPU reset (sleep, driver update) instead of staying black.
 - Dragging the volume slider saves the setting once, when the drag ends, instead of on every movement.
-- The hidden YouTube Music page asks WebView2 for a low memory target while it is out of sight, and goes back to normal while it is shown for signing in.
+- Sonora uses much less memory: the hidden YouTube Music page runs on WebView2's low memory target (measured at launch, Sonora's total went from about 1,160 MB to about 670 MB), and the interface does the same while the window is minimized (about 50 MB more). Both go back to normal when shown.
 
 ### Documentation and maintenance
 - Added `pnpm filters:refresh`, which updates the bundled ad filter lists and their `NOTICE.txt` commits; the bundled lists are refreshed to 29 Nov 2026.
