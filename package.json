@@ -11,6 +11,7 @@
     "tauri:build": "tauri build",
     "check": "tsc --noEmit",
     "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "lint": "eslint src",
     "version:bump": "node scripts/bump-version.mjs",
     "filters:refresh": "node scripts/refresh-filters.mjs"

@@ -16,9 +16,11 @@ All notable changes to Sonora are documented in this file.
 ### Performance
 - Now Playing hands its WebGL context back when it closes instead of leaving one behind on every visit, and its background recovers by itself after a GPU reset (sleep, driver update) instead of staying black.
 - Dragging the volume slider saves the setting once, when the drag ends, instead of on every movement.
+- The hidden YouTube Music page asks WebView2 for a low memory target while it is out of sight, and goes back to normal while it is shown for signing in.
 
 ### Documentation and maintenance
 - Added `pnpm filters:refresh`, which updates the bundled ad filter lists and their `NOTICE.txt` commits; the bundled lists are refreshed to 29 Nov 2026.
+- A daily GitHub check (`pnpm test:live`) runs Sonora's catalog code on live YouTube Music data and opens an issue when it stops working; in the app, a Home, Explore or artist page YouTube Music sends in an unreadable shape now says so instead of showing up empty.
 - Releases are built on GitHub: pushing a `v<version>` tag runs every check, builds the installer, and attaches it to a draft release with the version's changelog notes. CI actions are pinned to exact commits, and CI now runs `cargo clippy`.
 
 ---

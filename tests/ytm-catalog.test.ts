@@ -21,6 +21,24 @@ describe("Catalog", () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
   });
 
+  it("says plainly when YouTube Music's pages come back in a shape Sonora can't read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Real content, but in renderers Sonora does not know.
+    const changed = { contents: { someNewLayoutRenderer: { tabs: [{ sections: [{ unknownShelf: {} }] }] } } };
+    const catalog = new Catalog(vi.fn(async () => changed));
+
+    for (const load of [() => catalog.getHome(), () => catalog.getExplore(), () => catalog.getArtist("UCx", "Someone")]) {
+      const error = await load().then(
+        () => null,
+        (err: unknown) => err,
+      );
+      expect(error).toBeInstanceOf(CatalogError);
+      expect((error as CatalogError).reason).toBe("unreadable");
+      expect((error as CatalogError).message).toContain("YouTube Music changed how it sends this page");
+    }
+    vi.restoreAllMocks();
+  });
+
   it("keeps only the most recently opened artist pages cached", async () => {
     const fetcher = vi.fn(async () => ({}));
     const catalog = new Catalog(fetcher);
