@@ -16,6 +16,7 @@ import { CatalogError, type HomeCollection, type HomeItem, type HomeShelf } from
 import { openArtist } from "@/lib/navigation";
 import { playerEngine } from "@/lib/playback/engine";
 import { openCollection, playYtmCollection } from "@/views/collection";
+import { thumbnailUrl } from "@/lib/tracks";
 import type { Track } from "@/types/music";
 
 const QUICK_PICK_LIMIT = 16;
@@ -103,7 +104,7 @@ function createQuickTile(track: Track, queue: Track[]): HTMLElement {
     className: "quick-tile__main",
     attrs: { type: "button", "aria-label": `Play ${track.title} by ${track.artist}` },
     children: [
-      el("img", { className: "quick-tile__art", attrs: { src: track.artworkUrl, alt: "", loading: "lazy" } }),
+      el("img", { className: "quick-tile__art", attrs: { src: thumbnailUrl(track.artworkUrl, 56), alt: "", loading: "lazy" } }),
       el("span", {
         className: "quick-tile__meta",
         children: [
