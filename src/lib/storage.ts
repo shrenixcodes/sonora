@@ -91,6 +91,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   normalizeVolume: true,
   autoPlayNext: true,
   enableDiscordRpc: true,
+  autoInstallUpdates: false,
   audioOutputDeviceId: null,
   windowAnimation: "auto",
 };
@@ -113,6 +114,7 @@ function normalizeSettings(raw: Partial<UserSettings> | null | undefined, fallba
   merged.normalizeVolume = Boolean(merged.normalizeVolume);
   merged.autoPlayNext = Boolean(merged.autoPlayNext);
   merged.enableDiscordRpc = Boolean(merged.enableDiscordRpc);
+  merged.autoInstallUpdates = merged.autoInstallUpdates === true;
   return merged;
 }
 

@@ -129,6 +129,8 @@ export interface UserSettings {
   normalizeVolume: boolean;
   autoPlayNext: boolean;
   enableDiscordRpc: boolean;
+  /** Download and run new releases at launch without asking; off unless the user turns it on. */
+  autoInstallUpdates: boolean;
   audioOutputDeviceId?: string | null;
   /**
    * Maximize/restore animation. "auto" picks "light" when the machine has no
