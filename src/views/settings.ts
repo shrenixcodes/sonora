@@ -13,7 +13,7 @@ import {
   audioQualityOption,
   formatAudioTelemetry,
 } from "@/lib/audio-quality";
-import { FALLBACK_APP_INFO, FALLBACK_PLATFORM_INFO, formatVersionSummary, getAppRuntimeInfo } from "@/lib/app-info";
+import { FALLBACK_APP_INFO, FALLBACK_PLATFORM_INFO, formatVersionSummary, getAppRuntimeInfo, type PlatformInfo } from "@/lib/app-info";
 import { showAboutPopup } from "@/components/about-popup";
 import { showNoticeDialog } from "@/components/modal-dialog";
 import { playerEngine } from "@/lib/playback/engine";
@@ -235,11 +235,7 @@ export function renderSettings(container: HTMLElement): void {
             storage.saveSettings({ autoInstallUpdates: val });
           }),
         ),
-        createSettingRow(
-          "Architecture",
-          "Tauri 2 • Rust Backend • WebGL Ambient Shaders • Vite",
-          el("span", { className: "settings__tag", text: "Lightweight" }),
-        ),
+        createArchitectureRow(),
       ]),
     ],
   });
@@ -741,11 +737,23 @@ function createToggle(
   return toggle;
 }
 
+/** A tag filled in once the running app reports it; hidden while unknown. */
+function createRuntimeTag(text: (platform: PlatformInfo) => string | null): HTMLElement {
+  const tag = el("span", { className: "settings__tag", attrs: { hidden: "" } });
+  void getAppRuntimeInfo().then(({ platform }) => {
+    const value = text(platform);
+    if (!value) return;
+    tag.textContent = value;
+    tag.hidden = false;
+  });
+  return tag;
+}
+
 function createVersionRow(): HTMLElement {
   const row = createSettingRow(
     "Sonora Desktop",
     formatVersionSummary(FALLBACK_APP_INFO, FALLBACK_PLATFORM_INFO),
-    el("span", { className: "settings__tag", text: "Production Ready" }),
+    createRuntimeTag((platform) => (platform.webview ? `WebView2 ${platform.webview}` : null)),
   );
   const description = row.querySelector<HTMLElement>(".settings__row-description");
   void getAppRuntimeInfo().then(({ app, platform }) => {
@@ -754,6 +762,14 @@ function createVersionRow(): HTMLElement {
     }
   });
   return row;
+}
+
+function createArchitectureRow(): HTMLElement {
+  return createSettingRow(
+    "Architecture",
+    "Tauri 2 • Rust Backend • WebGL Ambient Shaders • Vite",
+    createRuntimeTag((platform) => (platform.tauri ? `Tauri ${platform.tauri}` : null)),
+  );
 }
 
 function createAboutUpdatesRow(): HTMLElement {

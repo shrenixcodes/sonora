@@ -12,6 +12,9 @@ export interface AppInfo {
 export interface PlatformInfo {
   os: string;
   arch: string;
+  /** Version of the WebView2 runtime that renders Sonora, when it could be read. */
+  webview?: string | null;
+  tauri?: string;
 }
 
 export const FALLBACK_APP_INFO: AppInfo = {
