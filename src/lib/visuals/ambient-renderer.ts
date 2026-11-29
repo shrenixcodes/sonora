@@ -218,6 +218,27 @@ export class AmbientVisualRenderer {
     }
   };
   private isRunning = false;
+  /** Set while the GPU has taken the context away (driver reset, sleep); nothing is drawn until it returns. */
+  private contextLost = false;
+  /**
+   * The browser keeps only a handful of WebGL contexts alive and takes back
+   * the oldest; preventing the default lets it hand this one back afterwards.
+   */
+  private readonly onContextLost = (event: Event) => {
+    event.preventDefault();
+    this.contextLost = true;
+    this.pause();
+    this.currentProgram = null;
+    this.positionBuffer = null;
+    this.uniforms = {};
+  };
+  /** A restored context starts empty: rebuild the buffer and shader, then carry on. */
+  private readonly onContextRestored = () => {
+    this.contextLost = false;
+    this.initBuffers();
+    this.setMode(this.mode);
+    if (document.hidden || this.pausedForMorph) this.pause();
+  };
   private paletteConverged = false;
   /** False while the music is paused; animated modes then hold still once colors settle. */
   private playbackActive = true;
@@ -260,6 +281,8 @@ export class AmbientVisualRenderer {
     if (this.gl) {
       this.initBuffers();
       this.setMode(this.mode);
+      canvas.addEventListener("webglcontextlost", this.onContextLost);
+      canvas.addEventListener("webglcontextrestored", this.onContextRestored);
     }
 
     this.setupListeners();
@@ -393,7 +416,8 @@ export class AmbientVisualRenderer {
   setMode(mode: AmbientVisualMode): void {
     this.mode = mode;
     this.paletteConverged = false;
-    if (!this.gl) return;
+    // A lost context applies the mode when it is restored.
+    if (!this.gl || this.contextLost) return;
 
     if (mode === "none") {
       this.pause();
@@ -479,7 +503,7 @@ export class AmbientVisualRenderer {
   }
 
   resume(): void {
-    if (this.isRunning || this.mode === "none") return;
+    if (this.isRunning || this.mode === "none" || this.contextLost) return;
     this.isRunning = true;
     this.lastFrameTime = performance.now();
     if (this.stoppedAt !== null) {
@@ -582,11 +606,19 @@ export class AmbientVisualRenderer {
     window.removeEventListener("sonora:window-morph", this.onWindowMorph);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+    this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
     if (this.gl && this.currentProgram) {
       this.gl.deleteProgram(this.currentProgram);
     }
     if (this.gl && this.positionBuffer) {
       this.gl.deleteBuffer(this.positionBuffer);
     }
+    // Hand the context back now instead of whenever the canvas is collected;
+    // each visit to Now Playing makes a new one, and Chromium keeps only a few.
+    this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    this.gl = null;
+    this.currentProgram = null;
+    this.positionBuffer = null;
   }
 }

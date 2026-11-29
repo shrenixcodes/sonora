@@ -143,3 +143,66 @@ describe("AmbientVisualRenderer frame scheduling", () => {
     expect(times[times.length - 1] - frozenTime).toBeLessThan(0.5);
   });
 });
+
+describe("AmbientVisualRenderer WebGL context", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** A stand-in WebGL context: every call succeeds, and the ones that matter are counted. */
+  function fakeContext() {
+    const loseContext = vi.fn();
+    const calls: Record<string, ReturnType<typeof vi.fn>> = {};
+    const gl = new Proxy({} as Record<string, unknown>, {
+      get(target, name: string) {
+        if (name in target) return target[name];
+        if (name === "getExtension") return (ext: string) => (ext === "WEBGL_lose_context" ? { loseContext } : null);
+        if (name === "getShaderParameter" || name === "getProgramParameter") return () => true;
+        if (/^[A-Z_0-9]+$/.test(name)) return 0;
+        calls[name] ??= vi.fn(() => ({}));
+        return calls[name];
+      },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(gl as unknown as RenderingContext);
+    return { calls, loseContext };
+  }
+
+  it("hands its context back when Now Playing closes", () => {
+    const { loseContext } = fakeContext();
+    const visuals = renderer();
+    visuals.destroy();
+    expect(loseContext).toHaveBeenCalledTimes(1);
+    // Nothing left to draw with, so later calls are harmless.
+    visuals.setMode("aurora");
+    visuals.resume();
+  });
+
+  it("stops drawing when the GPU takes the context away and rebuilds when it returns", () => {
+    vi.useFakeTimers();
+    const frames = fakeDisplay(60);
+    const { calls } = fakeContext();
+    const canvas = document.createElement("canvas");
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
+    const visuals = new AmbientVisualRenderer(canvas);
+    const programsAtStart = calls.createProgram.mock.calls.length;
+
+    const lost = new Event("webglcontextlost", { cancelable: true });
+    canvas.dispatchEvent(lost);
+    // Without this the browser would never give the context back.
+    expect(lost.defaultPrevented).toBe(true);
+    const atLoss = frames();
+    visuals.resume();
+    visuals.setMode("fluid");
+    vi.advanceTimersByTime(1000);
+    expect(frames()).toBe(atLoss);
+    expect(calls.createProgram.mock.calls.length).toBe(programsAtStart);
+
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    expect(calls.createProgram.mock.calls.length).toBe(programsAtStart + 1);
+    vi.advanceTimersByTime(500);
+    expect(frames()).toBeGreaterThan(atLoss);
+    visuals.destroy();
+  });
+});
