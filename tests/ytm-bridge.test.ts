@@ -278,6 +278,24 @@ describe("YouTube Music bridge script", () => {
     }
   });
 
+  it("keeps YouTube Music's service worker from running", async () => {
+    const unregister = vi.fn(() => Promise.resolve(true));
+    const register = vi.fn(() => Promise.resolve({}));
+    const workers = { register, getRegistrations: () => Promise.resolve([{ unregister }]) };
+    Object.defineProperty(navigator, "serviceWorker", { value: workers, configurable: true });
+    try {
+      setupPage({ ad: false });
+      loadBridge();
+      await vi.waitFor(() => expect(unregister).toHaveBeenCalled());
+
+      await expect(navigator.serviceWorker.register("/sw.js")).rejects.toMatchObject({ name: "SecurityError" });
+      expect(register).not.toHaveBeenCalled();
+      expect(win.__sonoraBridge).toBeDefined();
+    } finally {
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  });
+
   it("does nothing outside music.youtube.com", () => {
     setupPage({ ad: false });
     delete win.__sonoraBridge;

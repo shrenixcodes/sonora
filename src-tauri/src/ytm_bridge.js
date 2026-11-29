@@ -13,6 +13,27 @@
   // stops the handler that would ask for it.
   window.addEventListener("beforeunload", (event) => event.stopImmediatePropagation(), true);
 
+  // YouTube Music's service worker caches the web app for offline use and
+  // handles web notifications. Sonora uses neither, and the worker keeps a
+  // renderer process of its own running (15-25 MB). Registration fails here the
+  // way it does in a browser that blocks service workers, which the page
+  // already handles, and the worker earlier versions registered is removed.
+  const workers = navigator.serviceWorker;
+  if (workers) {
+    try {
+      workers
+        .getRegistrations()
+        .then((registrations) => registrations.forEach((registration) => registration.unregister()))
+        .catch(() => {});
+      Object.defineProperty(workers, "register", {
+        configurable: true,
+        value: () => Promise.reject(new DOMException("Service workers are off in Sonora", "SecurityError")),
+      });
+    } catch {
+      // Leave the page's worker alone rather than break the bridge
+    }
+  }
+
   const TIME_REPORT_INTERVAL_MS = 1000;
   const VIDEO_LOOKUP_INTERVAL_MS = 500;
   const ACCOUNT_LOOKUP_ATTEMPTS = 60;
