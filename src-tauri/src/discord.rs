@@ -268,7 +268,14 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
     let mut last_sent: Option<Instant> = None;
 
     loop {
-        match receiver.recv_timeout(RETRY_INTERVAL) {
+        // With nothing to show there is nothing to retry or refresh, so the
+        // thread sleeps until the next command instead of waking every 15 s.
+        let command = if presence.is_some() {
+            receiver.recv_timeout(RETRY_INTERVAL)
+        } else {
+            receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        match command {
             Ok(DiscordCommand::SetActivity(payload)) => {
                 presence = Some(Presence::new(payload, unix_now()));
                 last_sent = None;

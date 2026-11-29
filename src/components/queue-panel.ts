@@ -13,6 +13,7 @@ import { icon } from "@/icons";
 import { EventEmitter } from "@/lib/events";
 import { openArtist } from "@/lib/navigation";
 import { playerEngine } from "@/lib/playback/engine";
+import { thumbnailUrl } from "@/lib/tracks";
 import type { Track } from "@/types/music";
 
 const STORAGE_KEY = "sonora-queue-panel";
@@ -230,7 +231,7 @@ function createRow(track: Track, isCurrent: boolean, upcomingIndex?: number): HT
   children.push(
     el("img", {
       className: "queue-row__art",
-      attrs: { src: track.artworkUrl, alt: "", loading: "lazy", draggable: "false" },
+      attrs: { src: thumbnailUrl(track.artworkUrl, 40), alt: "", loading: "lazy", draggable: "false" },
     }),
     el("span", {
       className: "queue-row__meta",

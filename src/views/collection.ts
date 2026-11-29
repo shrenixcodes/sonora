@@ -22,6 +22,7 @@ import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { storage } from "@/lib/storage";
 import { catalog, CatalogError } from "@/lib/ytm/catalog";
+import { thumbnailUrl } from "@/lib/tracks";
 import type { Playlist, Track } from "@/types/music";
 
 export { openAlbum, openCollection, type CollectionTarget };
@@ -557,7 +558,7 @@ function createCollectionTrackRow(
     }),
     el("img", {
       className: "track-row__art",
-      attrs: { src: track.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
+      attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
     }),
     el("div", {
       className: "track-row__info",

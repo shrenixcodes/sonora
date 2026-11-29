@@ -18,6 +18,7 @@ import { storage } from "@/lib/storage";
 import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { createCollectionCard } from "@/components/shelves";
+import { thumbnailUrl } from "@/lib/tracks";
 import type { Track } from "@/types/music";
 
 const DEBOUNCE_MS = 300;
@@ -259,7 +260,7 @@ function createTrackRow(track: Track, index: number): HTMLElement {
         html: icon("play"),
         attrs: { "aria-hidden": "true" },
       }),
-      el("img", { className: "track-row__art", attrs: { src: track.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" } }),
+      el("img", { className: "track-row__art", attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: "", loading: "lazy" } }),
       el("div", {
         className: "track-row__info",
         children: [

@@ -15,6 +15,7 @@ import { playerEngine } from "@/lib/playback/engine";
 import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { catalog, CatalogError, type ArtistPage } from "@/lib/ytm/catalog";
+import { thumbnailUrl } from "@/lib/tracks";
 import type { Track } from "@/types/music";
 
 export { openArtist };
@@ -88,7 +89,7 @@ function createArtistTrackRow(track: Track, index: number, getQueue: () => Track
       }),
       el("img", {
         className: "track-row__art",
-        attrs: { src: track.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
+        attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
       }),
       el("div", {
         className: "track-row__info",

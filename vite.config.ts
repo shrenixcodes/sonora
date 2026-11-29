@@ -30,7 +30,9 @@ export default defineConfig({
 
   build: {
     target: "esnext",
-    sourcemap: true,
+    // Tauri embeds everything in dist/ into the executable, so a release build
+    // would carry a 1.2 MB source map nobody reads. Debug builds keep it.
+    sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
     outDir: "dist",
     emptyOutDir: true,
   },

@@ -22,7 +22,7 @@ import { openArtist } from "@/lib/navigation";
 import { router } from "@/lib/router";
 import { catalogAvailable } from "@/lib/ytm/client";
 import { account } from "@/lib/ytm/account";
-import { dedupeById } from "@/lib/tracks";
+import { dedupeById, thumbnailUrl } from "@/lib/tracks";
 import { openCollection, playYtmCollection } from "@/views/collection";
 import type { Track, Playlist } from "@/types/music";
 
@@ -748,7 +748,7 @@ function createTrackRow(
       }),
       el("img", {
         className: "track-row__art",
-        attrs: { src: track.artworkUrl || "/artwork-placeholder.svg", alt: track.title, loading: "lazy" },
+        attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: track.title, loading: "lazy" },
       }),
       el("div", {
         className: "track-row__info",
