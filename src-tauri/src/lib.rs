@@ -3,6 +3,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 mod audio_devices;
 mod commands;
 mod discord;
+mod shared_profile;
 mod updater;
 mod webview_memory;
 mod window_mode;
@@ -45,7 +46,22 @@ pub fn run() {
         .setup(|app| {
             log::info!("Sonora v{} starting", app.package_info().version);
 
-            ytm::create_window(app.handle())?;
+            // Both windows share one WebView2 engine; the YouTube Music sign-in
+            // is moved into it before either starts (shared_profile.rs).
+            let shared = shared_profile::prepare(
+                &app.path().app_local_data_dir()?,
+                &app.path().app_data_dir()?,
+            );
+            let main = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .ok_or("the main window is missing from tauri.conf.json")?
+                .clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &main)?.build()?;
+            ytm::create_window(app.handle(), shared)?;
             window_mode::start_click_through_sampler(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 window_mode::install_window_state_handler(&window);
