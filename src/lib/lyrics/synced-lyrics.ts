@@ -54,10 +54,22 @@ export function parseLrc(lrcText: string, trackId = ""): LyricsData {
 const LINE_LEAD_MS = 200;
 /** Dots shown for an instrumental break; they fill one after another across it. */
 const PAUSE_DOTS = 3;
+/** A first line starting this late gets an intro break before it, so a long intro is not a blank screen. */
+const INTRO_BREAK_MIN_MS = 5000;
 
 /** A synced line with no words, or only music notes, marks an instrumental break. */
 export function isPauseLine(text: string): boolean {
   return text.replace(/[\s♪♫♬♩]/g, "") === "";
+}
+
+/**
+ * Adds a break before the first line when the song plays for a while before
+ * anyone sings. Returns a copy; the lyrics passed in are left as they are.
+ */
+export function withIntroBreak(lyrics: LyricsData): LyricsData {
+  const first = lyrics.lines[0];
+  if (!lyrics.isSynced || !first || first.timeMs < INTRO_BREAK_MIN_MS || isPauseLine(first.text)) return lyrics;
+  return { ...lyrics, lines: [{ timeMs: 0, text: "" }, ...lyrics.lines] };
 }
 
 /**
@@ -101,7 +113,7 @@ export class LyricsController {
   }
 
   setLyrics(lyrics: LyricsData | null): void {
-    this.data = lyrics;
+    this.data = lyrics && withIntroBreak(lyrics);
     this.activeIndex = -1;
     this.hideScrollLockIndicator();
     this.render();
