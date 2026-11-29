@@ -114,9 +114,57 @@ describe("Catalog", () => {
     const fetcher = vi.fn(async (r: CatalogRequest) => pages[r.kind === "continuation" ? r.token : r.kind]);
     const catalog = new Catalog(fetcher);
 
-    const tracks = await catalog.getLikedSongs();
-    expect(tracks.map((t) => t.id)).toEqual(["a", "b", "c"]);
+    const liked = await catalog.getLikedSongs();
+    expect(liked.tracks.map((t) => t.id)).toEqual(["a", "b", "c"]);
+    expect(liked.complete).toBe(true);
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  describe("lists longer than one page", () => {
+    const row = (videoId: string) => ({
+      musicResponsiveListItemRenderer: {
+        flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: videoId }] } } }],
+        playlistItemData: { videoId },
+      },
+    });
+    const next = (token: string) => ({ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token } } } });
+    /** `count` pages of 100 songs each, chained by continuation tokens. */
+    function pagedList(count: number, failAt?: number) {
+      const page = (n: number) => ({
+        contents: [
+          ...Array.from({ length: 100 }, (_, i) => row(`s${n}_${i}`)),
+          ...(n + 1 < count ? [next(`P${n + 1}`)] : []),
+        ],
+      });
+      return vi.fn(async (r: CatalogRequest) => {
+        if (r.kind !== "continuation") return page(0);
+        const n = Number(r.token.slice(1));
+        if (n === failAt) throw new CatalogError("YouTube Music did not answer.", "http-500");
+        return page(n);
+      });
+    }
+
+    it("loads every page of a library past the old 2,000 song limit", async () => {
+      const liked = await new Catalog(pagedList(25)).getLikedSongs();
+      expect(liked.tracks).toHaveLength(2500);
+      expect(liked.complete).toBe(true);
+    });
+
+    it("keeps the pages that arrived when a later one fails, and says the list is incomplete", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const liked = await new Catalog(pagedList(5, 3)).getLikedSongs();
+      expect(liked.tracks).toHaveLength(300);
+      expect(liked.complete).toBe(false);
+    });
+
+    it("does not cache a playlist that stopped partway, so the next visit tries again", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetcher = pagedList(3, 2);
+      const catalog = new Catalog(fetcher);
+      expect(await catalog.getPlaylistTracks("PLlong")).toHaveLength(200);
+      const callsAfterFirst = fetcher.mock.calls.length;
+      await catalog.getPlaylistTracks("PLlong");
+      expect(fetcher.mock.calls.length).toBeGreaterThan(callsAfterFirst);
+    });
   });
   it("loads more Home shelves and falls back to the watch queue for mixes", async () => {
     const shelf = (title: string) => ({

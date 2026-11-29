@@ -12,7 +12,7 @@ import type { Track } from "@/types/music";
 import { EventEmitter } from "@/lib/events";
 import { storage } from "@/lib/storage";
 import { account } from "@/lib/ytm/account";
-import { catalog } from "@/lib/ytm/catalog";
+import { catalog, type TrackList } from "@/lib/ytm/catalog";
 import { catalogAvailable } from "@/lib/ytm/client";
 
 export interface LikeChange {
@@ -79,7 +79,17 @@ export class LikeService extends EventEmitter<{
     return like;
   }
 
-  /** Replaces the known YouTube Music likes, such as with the list the Library just loaded. */
+  /**
+   * Takes in the account's Liked Music as just loaded. A list that stopped
+   * partway only adds to what was known, so likes it never reached keep their
+   * heart instead of being dropped.
+   */
+  applyRemoteList(list: TrackList): void {
+    const ids = list.tracks.map((t) => t.id);
+    this.setRemoteLikes(list.complete ? ids : [...this.remote, ...ids]);
+  }
+
+  /** Replaces the known YouTube Music likes. */
   setRemoteLikes(trackIds: Iterable<string>): void {
     const next = new Set(trackIds);
     const touched = new Set([...this.remote, ...next].filter((id) => this.remote.has(id) !== next.has(id)));
@@ -106,8 +116,8 @@ export class LikeService extends EventEmitter<{
     }
     catalog
       .getLikedSongs()
-      .then((tracks) => {
-        if (request === this.loadRequest) this.setRemoteLikes(tracks.map((t) => t.id));
+      .then((list) => {
+        if (request === this.loadRequest) this.applyRemoteList(list);
       })
       .catch((err) => console.warn("[likes] could not load YouTube Music likes:", err));
   }

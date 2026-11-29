@@ -57,6 +57,12 @@ export const SEARCH_FILTER_PARAMS: Record<SearchFilter, string> = {
   videos: "EgWKAQIQAWoKEAkQBRAKEAMQBA%3D%3D",
 };
 
+/** A list as far as it loaded; `complete` is false when YouTube Music stopped answering partway. */
+export interface TrackList {
+  tracks: Track[];
+  complete: boolean;
+}
+
 export interface SearchResults {
   filter: SearchFilter;
   tracks?: Track[];
@@ -77,8 +83,11 @@ const MAX_CACHED_ARTISTS = 50;
 const MAX_ATTEMPTS = 8;
 const ATTEMPT_TIMEOUT_MS = 6_000;
 const NOT_READY_DELAY_MS = 1_000;
-/** Long lists arrive in pages of about 100 songs; this caps a single load. */
-const MAX_LIST_PAGES = 20;
+/**
+ * Long lists arrive in pages of about 100 songs. This only stops a list that
+ * never ends; at about 20,000 songs it is far past any real library.
+ */
+const MAX_LIST_PAGES = 200;
 /** Home arrives a few shelves at a time, like the site loading more as you scroll. */
 const MAX_HOME_PAGES = 5;
 const HOME_SNAPSHOT_KEY = "sonora:home_snapshot";
@@ -355,13 +364,13 @@ export class Catalog {
   }
 
   /** Songs on the signed-in user's Liked Music playlist. */
-  getLikedSongs(): Promise<Track[]> {
+  getLikedSongs(): Promise<TrackList> {
     return this.fetchTrackList({ kind: "likedSongs" });
   }
 
   /** Songs in the signed-in user's YouTube Music listening history. */
-  getHistory(): Promise<Track[]> {
-    return this.fetchTrackList({ kind: "history" });
+  async getHistory(): Promise<Track[]> {
+    return (await this.fetchTrackList({ kind: "history" })).tracks;
   }
 
   /** Likes or removes the like from a track on YouTube Music. Rejects when YouTube Music doesn't take it. */
@@ -415,13 +424,16 @@ export class Catalog {
       return remember(isMix ? parseWatchPlaylist(await this.fetch({ kind: "watchPlaylist", id })) : []);
     }
 
-    const all = this.fetchRemainingPages(response, first, onMore).then(remember);
+    // A list that stopped partway is not cached, so the next visit tries again.
+    const all = this.fetchRemainingPages(response, first, onMore).then((list) =>
+      list.complete ? remember(list.tracks) : list.tracks,
+    );
     if (!onMore) return all;
     all.catch((err) => console.warn("[catalog] stopped loading the rest of a playlist:", err));
     return first;
   }
 
-  private async fetchTrackList(request: CatalogRequest): Promise<Track[]> {
+  private async fetchTrackList(request: CatalogRequest): Promise<TrackList> {
     const response = await this.fetch(request);
     return this.fetchRemainingPages(response, dedupeById(parsePlaylistTracks(response)));
   }
@@ -431,19 +443,25 @@ export class Catalog {
     response: unknown,
     first: Track[],
     onMore?: (more: Track[]) => void,
-  ): Promise<Track[]> {
+  ): Promise<TrackList> {
     const tracks = [...first];
     const seen = new Set(first.map((t) => t.id));
     for (let page = 1; page < MAX_LIST_PAGES; page++) {
       const token = parseContinuation(response);
-      if (!token) break;
-      response = await this.fetch({ kind: "continuation", token });
+      if (!token) return { tracks, complete: true };
+      try {
+        response = await this.fetch({ kind: "continuation", token });
+      } catch (err) {
+        // Keep the pages that arrived rather than losing the whole list.
+        console.warn(`[catalog] a list stopped loading after ${tracks.length} songs:`, err);
+        return { tracks, complete: false };
+      }
       const more = parsePlaylistTracks(response).filter((t) => !seen.has(t.id) && (seen.add(t.id), true));
-      if (more.length === 0) break;
+      if (more.length === 0) return { tracks, complete: true };
       tracks.push(...more);
       onMore?.(more);
     }
-    return tracks;
+    return { tracks, complete: !parseContinuation(response) };
   }
 
   private fetch(request: CatalogRequest): Promise<unknown> {

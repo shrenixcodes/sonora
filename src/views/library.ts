@@ -150,10 +150,16 @@ function renderLikedSongs(
   catalog
     .getLikedSongs()
     .then((remote) => {
-      likes.setRemoteLikes(remote.map((t) => t.id));
+      likes.applyRemoteList(remote);
       if (!container.isConnected) return;
       container.replaceChildren();
-      showLikedSongs(container, remote, undefined, registerLikeHandler);
+      const notice = remote.complete
+        ? undefined
+        : el("p", {
+            className: "home__hint",
+            text: `YouTube Music stopped answering after ${remote.tracks.length} of your likes, so some are missing. Open Liked Music again to load the rest.`,
+          });
+      showLikedSongs(container, remote.tracks, notice, registerLikeHandler);
     })
     .catch((err) => {
       if (!container.isConnected) return;
