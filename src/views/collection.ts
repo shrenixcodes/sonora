@@ -6,7 +6,8 @@ import { el, formatTime } from "@/lib/dom";
 import { showConfirmDialog, showPromptDialog } from "@/components/modal-dialog";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikeButtons } from "@/components/track-links";
+import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikes } from "@/components/track-links";
+import { likes } from "@/lib/likes";
 import { icon } from "@/icons";
 import {
   getCachedCollection,
@@ -94,9 +95,7 @@ export function renderCollection(container: HTMLElement): void {
   };
   cleanupFns.push(playerEngine.on("trackChange", markPlaying));
   cleanupFns.push(
-    storage.on("likeChange", ({ trackId, isLiked }) => {
-      syncTrackRowLikeButtons(content, trackId, isLiked);
-    }),
+    likes.on("change", (changes) => syncTrackRowLikes(content, changes)),
   );
 
   const stopNav = router.onNavigate((path) => {
@@ -544,7 +543,7 @@ function createCollectionTrackRow(
   getQueue: () => Track[],
   onRemove?: () => void,
 ): HTMLElement {
-  const liked = storage.isLiked(track.id);
+  const liked = likes.isLiked(track.id);
   const isPlaying = playerEngine.currentTrack?.id === track.id;
   const play = () => void playerEngine.playTrack(track, getQueue());
 
@@ -578,7 +577,7 @@ function createCollectionTrackRow(
       },
       onClick: (e) => {
         e.stopPropagation();
-        storage.toggleLike(track);
+        likes.toggle(track);
       },
     }),
   ];

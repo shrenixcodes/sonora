@@ -10,9 +10,10 @@ import { el, formatTime } from "@/lib/dom";
 import { showPromptDialog } from "@/components/modal-dialog";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikeButtons } from "@/components/track-links";
+import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikes } from "@/components/track-links";
 import { icon } from "@/icons";
 import { storage } from "@/lib/storage";
+import { likes, type LikeChange } from "@/lib/likes";
 import { playerEngine } from "@/lib/playback/engine";
 import { ytmBridge } from "@/lib/playback/ytm-bridge";
 import { catalog, CatalogError, type LibraryArtist, type LibraryPlaylist } from "@/lib/ytm/catalog";
@@ -27,7 +28,7 @@ import type { Track, Playlist } from "@/types/music";
 export function renderLibrary(container: HTMLElement): void {
   const hash = window.location.hash.slice(1);
   const content = el("div", { className: "main__content" });
-  let handleLikeChange: ((trackId: string, isLiked: boolean) => void) | null = null;
+  let handleLikeChange: ((changes: LikeChange[]) => void) | null = null;
 
   const markPlaying = (track: Track | null) => {
     content.querySelectorAll<HTMLElement>("[data-track-id]").forEach((node) => {
@@ -61,13 +62,13 @@ export function renderLibrary(container: HTMLElement): void {
 
   const stopTrack = playerEngine.on("trackChange", markPlaying);
   const currentHash = hash;
-  const stopLike = storage.on("likeChange", ({ trackId, isLiked }) => {
+  const stopLike = likes.on("change", (changes) => {
     if (handleLikeChange) {
-      handleLikeChange(trackId, isLiked);
+      handleLikeChange(changes);
       markPlaying(playerEngine.currentTrack);
       return;
     }
-    syncTrackRowLikeButtons(content, trackId, isLiked);
+    syncTrackRowLikes(content, changes);
   });
   const stopPlaylist = storage.on("playlistChange", () => {
     if (currentHash !== "/playlists") return;
@@ -126,7 +127,7 @@ function signInHint(what: string): HTMLElement {
 
 function renderLikedSongs(
   container: HTMLElement,
-  registerLikeHandler: (handler: (trackId: string, isLiked: boolean) => void) => void,
+  registerLikeHandler: (handler: (changes: LikeChange[]) => void) => void,
 ): void {
   if (!catalogAvailable()) {
     showLikedSongs(container, null, undefined, registerLikeHandler);
@@ -149,6 +150,7 @@ function renderLikedSongs(
   catalog
     .getLikedSongs()
     .then((remote) => {
+      likes.setRemoteLikes(remote.map((t) => t.id));
       if (!container.isConnected) return;
       container.replaceChildren();
       showLikedSongs(container, remote, undefined, registerLikeHandler);
@@ -168,18 +170,20 @@ function showLikedSongs(
   container: HTMLElement,
   remote: Track[] | null,
   notice?: HTMLElement,
-  registerLikeHandler?: (handler: (trackId: string, isLiked: boolean) => void) => void,
+  registerLikeHandler?: (handler: (changes: LikeChange[]) => void) => void,
 ): void {
   const remoteTracks = remote ? [...remote] : null;
-  const remoteIds = new Set((remoteTracks ?? []).map((t) => t.id));
   const likedTracks = dedupeById([...storage.getLikedTracks(), ...(remoteTracks ?? [])]);
   let active = true;
-  const rerender = (changedId?: string, isNowLiked?: boolean) => {
+  const rerender = (changes: LikeChange[]) => {
     if (!active) return;
     active = false;
-    if (changedId && isNowLiked === false && remoteTracks) {
-      const idx = remoteTracks.findIndex((item) => item.id === changedId);
-      if (idx !== -1) remoteTracks.splice(idx, 1);
+    if (remoteTracks) {
+      for (const { trackId, isLiked } of changes) {
+        if (isLiked) continue;
+        const idx = remoteTracks.findIndex((item) => item.id === trackId);
+        if (idx !== -1) remoteTracks.splice(idx, 1);
+      }
     }
     container.replaceChildren();
     showLikedSongs(container, remoteTracks, notice, registerLikeHandler);
@@ -253,7 +257,7 @@ function showLikedSongs(
   const list = el("div", {
     className: "track-list",
     children: likedTracks.map((t, idx) =>
-      createTrackRow(t, idx + 1, likedTracks, rerender, remoteIds.has(t.id) && !storage.isLiked(t.id)),
+      createTrackRow(t, idx + 1, likedTracks),
     ),
   });
 
@@ -706,10 +710,9 @@ function createTrackRow(
   track: Track,
   index: number,
   queueContext: Track[],
-  onToggleLike?: (trackId: string, liked: boolean) => void,
-  likedOnYtm = false,
 ): HTMLElement {
-  const isLiked = likedOnYtm || storage.isLiked(track.id);
+  const isLiked = likes.isLiked(track.id);
+  const likedOnlyOnYtm = likes.isLikedOnlyOnYtm(track.id);
   const isPlaying = playerEngine.currentTrack?.id === track.id;
   const play = () => playerEngine.playTrack(track, queueContext);
 
@@ -754,21 +757,12 @@ function createTrackRow(
         html: icon("heart"),
         attrs: {
           "aria-label": isLiked ? `Unlike ${track.title}` : `Like ${track.title}`,
-          title: likedOnYtm ? "Unlike from YouTube Music" : isLiked ? "Unlike track" : "Like track",
+          title: likedOnlyOnYtm ? "Unlike from YouTube Music" : isLiked ? "Unlike track" : "Like track",
           "aria-pressed": String(isLiked),
         },
         onClick: (e) => {
           e.stopPropagation();
-          if (likedOnYtm) {
-            void catalog.rateTrack(track.id, false);
-            const btn = e.currentTarget as HTMLElement;
-            btn.classList.remove("track-row__like-btn--active");
-            btn.setAttribute("aria-pressed", "false");
-            btn.setAttribute("aria-label", `Like ${track.title}`);
-            onToggleLike?.(track.id, false);
-            return;
-          }
-          storage.toggleLike(track);
+          likes.toggle(track);
         },
       }),
       el("span", {

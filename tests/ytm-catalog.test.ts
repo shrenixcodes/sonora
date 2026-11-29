@@ -226,6 +226,11 @@ describe("Catalog", () => {
     expect(fetcher).toHaveBeenCalledWith({ kind: "rate", videoId: "song1", rating: "INDIFFERENT" }, expect.any(Number));
   });
 
+  it("reports a rating YouTube Music did not take", async () => {
+    const catalog = new Catalog(vi.fn(async () => Promise.reject(new Error("http-403"))));
+    await expect(catalog.rateTrack("song1", true)).rejects.toThrow("http-403");
+  });
+
   it("passes search filters and parameters to the fetcher", async () => {
     const fetcher = vi.fn(async () => ({}));
     const catalog = new Catalog(fetcher);

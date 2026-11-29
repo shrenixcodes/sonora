@@ -6,11 +6,12 @@
 
 import { el, formatTime } from "@/lib/dom";
 import { attachSlider, type Slider } from "@/lib/slider";
-import { icon } from "@/icons";
+import { icon, type IconName } from "@/icons";
 import { audioDevices, formatDeviceKind, iconNameForDevice, transportBadgeText } from "@/lib/audio-devices";
 import { openArtist } from "@/lib/navigation";
 import { playerEngine } from "@/lib/playback/engine";
 import { storage } from "@/lib/storage";
+import { likes } from "@/lib/likes";
 import { router } from "@/lib/router";
 import { shouldReduceMotion } from "@/lib/visuals/motion";
 import { queuePanel } from "@/components/queue-panel";
@@ -18,8 +19,8 @@ import type { Track, PlaybackState } from "@/types/music";
 
 /** One wheel notch or arrow key on the progress bar. */
 const SEEK_STEP_SECONDS = 5;
-/** How long the end-of-queue hint stays up after the last Next press. */
-const QUEUE_END_HINT_MS = 2400;
+/** How long a player hint, such as the end-of-queue one, stays up. */
+const HINT_MS = 2400;
 /** One wheel notch or arrow key on the volume bar. */
 const VOLUME_STEP = 0.05;
 /** Minimum pixel overflow before enabling marquee scroll on metadata lines. */
@@ -89,9 +90,9 @@ class PlayerBar {
     volumeBtn: HTMLElement;
     lyricsBtn: HTMLElement;
     deviceBtn: HTMLElement;
-    queueEndHint: HTMLElement;
+    hint: HTMLElement;
   } | null = null;
-  private queueEndTimer: number | null = null;
+  private hintTimer: number | null = null;
   /** The second and duration the progress bar last showed. */
   private shownProgress = { second: -1, duration: -1 };
 
@@ -283,9 +284,10 @@ class PlayerBar {
 
     const meta = el("div", { className: "player__meta", children: [title, artist] });
 
-    // Announced politely when Next has nothing left to play; empty until then.
-    const queueEndHint = el("div", {
-      className: "queue-end-hint",
+    // Announced politely when Next has nothing left to play or a like could
+    // not be saved on YouTube Music; empty until then.
+    const hint = el("div", {
+      className: "player-hint",
       attrs: { role: "status", "aria-live": "polite" },
     });
 
@@ -326,7 +328,7 @@ class PlayerBar {
             deviceBtn,
           ],
         }),
-        queueEndHint,
+        hint,
       ],
     });
 
@@ -355,7 +357,7 @@ class PlayerBar {
       volumeBtn,
       lyricsBtn,
       deviceBtn,
-      queueEndHint,
+      hint,
     };
 
     this.setupInteractivity();
@@ -371,21 +373,8 @@ class PlayerBar {
 
   private showQueueEndHint(detail: string): void {
     if (!this.elements) return;
-    const { root, queueEndHint: hint, skipFwdBtn } = this.elements;
-
-    // Point the hint's tail at the Next button wherever the layout has put it.
-    const rootBox = root.getBoundingClientRect();
-    const buttonBox = skipFwdBtn.getBoundingClientRect();
-    if (buttonBox.width > 0) {
-      hint.style.setProperty("--hint-x", `${buttonBox.left - rootBox.left + buttonBox.width / 2}px`);
-    }
-
-    hint.replaceChildren(
-      el("span", { className: "queue-end-hint__icon", html: icon("queue") }),
-      el("span", { className: "queue-end-hint__title", text: "End of queue" }),
-      el("span", { className: "queue-end-hint__detail", text: detail }),
-    );
-    hint.classList.add("is-visible");
+    const { skipFwdBtn } = this.elements;
+    this.showHint(skipFwdBtn, "queue", "End of queue", detail);
 
     if (!shouldReduceMotion() && typeof skipFwdBtn.animate === "function") {
       // A short knock against the end of the list.
@@ -399,17 +388,37 @@ class PlayerBar {
         { duration: 320, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
       );
     }
-
-    if (this.queueEndTimer !== null) window.clearTimeout(this.queueEndTimer);
-    this.queueEndTimer = window.setTimeout(() => this.hideQueueEndHint(), QUEUE_END_HINT_MS);
   }
 
-  private hideQueueEndHint(): void {
-    if (this.queueEndTimer !== null) {
-      window.clearTimeout(this.queueEndTimer);
-      this.queueEndTimer = null;
+  /** Raises a short notice over the player bar with its tail on `anchor`. */
+  private showHint(anchor: HTMLElement, iconName: IconName, title: string, detail: string): void {
+    if (!this.elements) return;
+    const { root, hint } = this.elements;
+
+    // Point the hint's tail at the button wherever the layout has put it.
+    const rootBox = root.getBoundingClientRect();
+    const anchorBox = anchor.getBoundingClientRect();
+    if (anchorBox.width > 0) {
+      hint.style.setProperty("--hint-x", `${anchorBox.left - rootBox.left + anchorBox.width / 2}px`);
     }
-    this.elements?.queueEndHint.classList.remove("is-visible");
+
+    hint.replaceChildren(
+      el("span", { className: "player-hint__icon", html: icon(iconName) }),
+      el("span", { className: "player-hint__title", text: title }),
+      el("span", { className: "player-hint__detail", text: detail }),
+    );
+    hint.classList.add("is-visible");
+
+    if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => this.hideHint(), HINT_MS);
+  }
+
+  private hideHint(): void {
+    if (this.hintTimer !== null) {
+      window.clearTimeout(this.hintTimer);
+      this.hintTimer = null;
+    }
+    this.elements?.hint.classList.remove("is-visible");
   }
 
   private syncMetadataMarquees(reset = false): void {
@@ -472,7 +481,7 @@ class PlayerBar {
   private handleToggleLike(): void {
     const track = playerEngine.currentTrack;
     if (!track) return;
-    storage.toggleLike(track);
+    likes.toggle(track);
   }
 
   private updateLikeButton(isLiked: boolean): void {
@@ -553,7 +562,7 @@ class PlayerBar {
       this.elements.artwork.appendChild(img);
 
       // Check liked state
-      this.updateLikeButton(storage.isLiked(track.id));
+      this.updateLikeButton(likes.isLiked(track.id));
     } else {
       this.updateTitleControl("Nothing playing", resetMarquee);
       this.updateArtistControl(null, playerEngine.currentState, "Select a song to start listening", resetMarquee);
@@ -625,7 +634,7 @@ class PlayerBar {
     });
 
     playerEngine.on("trackChange", (track: Track | null) => {
-      this.hideQueueEndHint();
+      this.hideHint();
       this.applyTrackDisplay(track, true);
     });
 
@@ -633,10 +642,19 @@ class PlayerBar {
       this.showQueueEndHint(autoplay ? "Pick a song to start" : "Autoplay is off");
     });
 
-    storage.on("likeChange", ({ trackId, isLiked }) => {
-      if (playerEngine.currentTrack?.id === trackId) {
-        this.updateLikeButton(isLiked);
-      }
+    likes.on("syncFailed", ({ isLiked }) => {
+      if (!this.elements) return;
+      this.showHint(
+        this.elements.likeBtn,
+        "heart",
+        "Couldn't reach YouTube Music",
+        isLiked ? "The song wasn't liked" : "The song is still liked",
+      );
+    });
+
+    likes.on("change", (changes) => {
+      const current = changes.find((change) => change.trackId === playerEngine.currentTrack?.id);
+      if (current) this.updateLikeButton(current.isLiked);
     });
 
     playerEngine.on("timeUpdate", ({ currentTime, duration }) => {

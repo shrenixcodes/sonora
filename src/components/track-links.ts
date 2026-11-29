@@ -6,10 +6,13 @@ import { el } from "@/lib/dom";
 import { openAlbum, openArtist } from "@/lib/navigation";
 import type { Track } from "@/types/music";
 
-/** Updates rendered track-row heart buttons matching `trackId` when like state changes elsewhere. */
-export function syncTrackRowLikeButtons(root: ParentNode, trackId: string, isLiked: boolean): void {
+/** Updates rendered track-row heart buttons when like state changes elsewhere, visiting each row once. */
+export function syncTrackRowLikes(root: ParentNode, changes: ReadonlyArray<{ trackId: string; isLiked: boolean }>): void {
+  if (changes.length === 0) return;
+  const liked = new Map(changes.map((change) => [change.trackId, change.isLiked]));
   root.querySelectorAll<HTMLElement>("[data-track-id]").forEach((row) => {
-    if (row.dataset.trackId !== trackId) return;
+    const isLiked = liked.get(row.dataset.trackId ?? "");
+    if (isLiked === undefined) return;
     const btn = row.querySelector<HTMLElement>(".track-row__like-btn");
     if (!btn) return;
     btn.classList.toggle("track-row__like-btn--active", isLiked);

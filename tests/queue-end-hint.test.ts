@@ -65,7 +65,7 @@ describe("end of queue feedback", () => {
     vi.useFakeTimers();
     const player = createPlayer();
     document.body.appendChild(player);
-    const hint = player.querySelector<HTMLElement>(".queue-end-hint")!;
+    const hint = player.querySelector<HTMLElement>(".player-hint")!;
 
     expect(hint.getAttribute("role")).toBe("status");
     expect(hint.classList.contains("is-visible")).toBe(false);

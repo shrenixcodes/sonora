@@ -8,7 +8,8 @@
 import { el, formatTime } from "@/lib/dom";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikeButtons } from "@/components/track-links";
+import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikes } from "@/components/track-links";
+import { likes } from "@/lib/likes";
 import { icon } from "@/icons";
 import { catalog, CatalogError, type SearchFilter } from "@/lib/ytm/catalog";
 import { playerEngine } from "@/lib/playback/engine";
@@ -195,9 +196,7 @@ export function renderSearch(container: HTMLElement): void {
     });
   };
   const stopTrackListener = playerEngine.on("trackChange", markPlaying);
-  const stopLikeListener = storage.on("likeChange", ({ trackId, isLiked }) => {
-    syncTrackRowLikeButtons(results, trackId, isLiked);
-  });
+  const stopLikeListener = likes.on("change", (changes) => syncTrackRowLikes(results, changes));
 
   const stopListening = searchQuery.on("change", runQuery);
   const stopNavListener = router.onNavigate((path) => {
@@ -233,7 +232,7 @@ export function playSearchResult(track: Track): void {
 
 function createTrackRow(track: Track, index: number): HTMLElement {
   const play = () => playSearchResult(track);
-  const liked = storage.isLiked(track.id);
+  const liked = likes.isLiked(track.id);
   const isPlaying = playerEngine.currentTrack?.id === track.id;
 
   const row = el("div", {
@@ -275,7 +274,7 @@ function createTrackRow(track: Track, index: number): HTMLElement {
         attrs: { type: "button", "aria-label": liked ? `Unlike ${track.title}` : `Like ${track.title}`, "aria-pressed": String(liked) },
         onClick: (e) => {
           e.stopPropagation();
-          storage.toggleLike(track);
+          likes.toggle(track);
         },
       }),
       el("span", { className: "track-row__duration", text: track.duration ? formatTime(track.duration) : "" }),

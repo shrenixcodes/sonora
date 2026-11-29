@@ -8,6 +8,8 @@ import { renderArtist } from "../src/views/artist";
 import { renderCollection } from "../src/views/collection";
 import { renderLibrary } from "../src/views/library";
 import { renderSearch } from "../src/views/search";
+import { createPlayer } from "../src/components/player";
+import { likes } from "../src/lib/likes";
 import { searchQuery } from "../src/lib/search-query";
 import type { Track } from "../src/types/music";
 
@@ -170,6 +172,104 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
     expect(storage.isLiked("t1")).toBe(false);
     expect(host.querySelectorAll(".track-row")).toHaveLength(1);
     expect(host.querySelector('.track-row[data-track-id="t2"]')).not.toBeNull();
+  });
+
+  it("shows songs liked on YouTube Music as liked in search, artist, playlist pages and the player bar", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[0]]);
+    account.update(true);
+    await vi.waitFor(() => expect(likes.isLiked("t1")).toBe(true));
+    expect(storage.isLiked("t1")).toBe(false);
+
+    const heart = (host: ParentNode, id: string) =>
+      host.querySelector<HTMLButtonElement>(`.track-row[data-track-id="${id}"] .track-row__like-btn`);
+
+    vi.spyOn(catalog, "search").mockResolvedValue({ filter: "songs", tracks: [tracks[0], tracks[1]] });
+    searchQuery.set("track");
+    const searchHost = document.createElement("div");
+    document.body.appendChild(searchHost);
+    window.location.hash = "#/search";
+    renderSearch(searchHost);
+    await vi.waitFor(() => expect(heart(searchHost, "t1")).not.toBeNull());
+    expect(heart(searchHost, "t1")!.getAttribute("aria-pressed")).toBe("true");
+    expect(heart(searchHost, "t2")!.getAttribute("aria-pressed")).toBe("false");
+    searchQuery.set("");
+
+    vi.spyOn(catalog, "getArtist").mockResolvedValue({ id: "UC_ART", name: "Artist A", artworkUrl: "", topSongs: tracks, shelves: [] });
+    const artistHost = document.createElement("div");
+    document.body.appendChild(artistHost);
+    window.location.hash = "#/artist?id=UC_ART&name=Artist%20A";
+    renderArtist(artistHost);
+    await vi.waitFor(() => expect(heart(artistHost, "t1")).not.toBeNull());
+    expect(heart(artistHost, "t1")!.getAttribute("aria-pressed")).toBe("true");
+
+    vi.spyOn(catalog, "getPlaylistTracks").mockResolvedValue(tracks);
+    const playlistHost = document.createElement("div");
+    document.body.appendChild(playlistHost);
+    window.location.hash = "#/playlist?source=ytm&id=PL_YTM&kind=playlist&title=Cloud";
+    renderCollection(playlistHost);
+    await vi.waitFor(() => expect(heart(playlistHost, "t1")).not.toBeNull());
+    expect(heart(playlistHost, "t1")!.getAttribute("aria-pressed")).toBe("true");
+
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const bar = createPlayer();
+    document.body.appendChild(bar);
+    playerEngine.emit("trackChange", tracks[0]);
+    expect(bar.querySelector(".player__like-btn")?.getAttribute("aria-pressed")).toBe("true");
+
+    // Signing out forgets the account's likes everywhere.
+    account.update(false);
+    expect(likes.isLiked("t1")).toBe(false);
+    expect(heart(playlistHost, "t1")!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("undoes a like or unlike YouTube Music turns down and says so in the player bar", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[1]]);
+    account.update(true);
+    await vi.waitFor(() => expect(likes.isLiked("t2")).toBe(true));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const rateTrack = vi.spyOn(catalog, "rateTrack").mockRejectedValue(new Error("http-403"));
+
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const bar = createPlayer();
+    document.body.appendChild(bar);
+    playerEngine.emit("trackChange", tracks[0]);
+    const likeBtn = bar.querySelector<HTMLButtonElement>(".player__like-btn")!;
+
+    likeBtn.click();
+    // The heart answers at once, before YouTube Music does.
+    expect(likeBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(rateTrack).toHaveBeenCalledWith("t1", true);
+
+    await vi.waitFor(() => expect(likeBtn.getAttribute("aria-pressed")).toBe("false"));
+    expect(storage.isLiked("t1")).toBe(false);
+    const hint = bar.querySelector<HTMLElement>(".player-hint")!;
+    expect(hint.classList.contains("is-visible")).toBe(true);
+    expect(hint.textContent).toContain("Couldn't reach YouTube Music");
+
+    // An unlike that fails leaves the song liked, so it does not come back later.
+    expect(likes.toggle(tracks[1])).toBe(false);
+    await vi.waitFor(() => expect(likes.isLiked("t2")).toBe(true));
+    expect(rateTrack).toHaveBeenCalledWith("t2", false);
+  });
+
+  it("saves a like locally once YouTube Music takes it", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([]);
+    account.update(true);
+    let accept!: () => void;
+    vi.spyOn(catalog, "rateTrack").mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
+
+    expect(likes.toggle(tracks[2])).toBe(true);
+    expect(likes.isLiked("t3")).toBe(true);
+    expect(storage.isLiked("t3")).toBe(false);
+    // A second press while YouTube Music is still answering is ignored.
+    expect(likes.toggle(tracks[2])).toBe(true);
+
+    accept();
+    await vi.waitFor(() => expect(storage.isLiked("t3")).toBe(true));
+    expect(likes.isLiked("t3")).toBe(true);
   });
 
   it("keeps track-row heart buttons synced when like state changes from elsewhere", async () => {

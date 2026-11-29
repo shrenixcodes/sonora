@@ -19,7 +19,7 @@ import { markRenderTier } from "@/lib/render-tier";
 import { discordRpc } from "@/lib/discord-rpc";
 import { searchQuery } from "@/lib/search-query";
 import { account } from "@/lib/ytm/account";
-import { catalog } from "@/lib/ytm/catalog";
+import { likes } from "@/lib/likes";
 import { showAboutPopup } from "@/components/about-popup";
 import { showSignInConfirmation } from "@/components/sign-in-confirm";
 import { describeUpdateSnapshot, updater } from "@/lib/updater";
@@ -157,11 +157,6 @@ function init(): void {
   // Confirm which Google account a sign-in from Settings ended up using
   account.on("signInComplete", showSignInConfirmation);
 
-  // Sync liked tracks to YouTube Music when liked in Sonora
-  storage.on("likeChange", ({ trackId, isLiked }) => {
-    catalog.rateTrack(trackId, isLiked);
-  });
-
   // Register desktop keyboard shortcuts
   setupGlobalShortcuts();
 }
@@ -214,7 +209,7 @@ function setupGlobalShortcuts(): void {
       case "KeyL": {
         const track = playerEngine.currentTrack;
         if (track) {
-          storage.toggleLike(track);
+          likes.toggle(track);
         }
         break;
       }
