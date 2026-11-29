@@ -117,6 +117,58 @@ describe("YouTube Music bridge script", () => {
     expect(reports().every((s) => s.ad)).toBe(true);
   });
 
+  describe("silence between a song ending and Sonora's reply", () => {
+    const endSong = (video: HTMLVideoElement) => video.dispatchEvent(new Event("ended"));
+
+    it("mutes when a song ends and keeps quiet through pause and volume commands", () => {
+      const { video } = setupPage({ ad: false });
+      const bridge = loadBridge();
+
+      endSong(video);
+      expect(video.muted).toBe(true);
+      expect(reports().at(-1)?.reason).toBe("ended");
+
+      bridge.exec("pause");
+      bridge.exec("volume", 0.5);
+      expect(video.muted).toBe(true);
+    });
+
+    it.each([
+      ["next", undefined],
+      ["play", undefined],
+      ["toggle", undefined],
+      ["previous", undefined],
+      ["seek", 0],
+    ])("plays with sound again after Sonora sends %s", (action, value) => {
+      const { video } = setupPage({ ad: false });
+      (document.getElementById("movie_player") as HTMLElement & { previousVideo: () => void }).previousVideo = vi.fn();
+      const bridge = loadBridge();
+
+      endSong(video);
+      bridge.exec(action, value);
+      expect(video.muted).toBe(false);
+    });
+
+    it("hands over to YouTube Music's autoplay with sound", () => {
+      const { video, player } = setupPage({ ad: false });
+      const bridge = loadBridge();
+
+      endSong(video);
+      bridge.exec("next");
+      expect(player.nextVideo).toHaveBeenCalledTimes(1);
+      expect(video.muted).toBe(false);
+    });
+
+    it("does not mute when an ad ends, since Sonora sends nothing for it", () => {
+      const { video } = setupPage({ ad: true });
+      loadBridge();
+
+      endSong(video);
+      expect(video.muted).toBe(false);
+      expect(video.pause).not.toHaveBeenCalled();
+    });
+  });
+
   it("still allows pausing during an ad", () => {
     const { video } = setupPage({ ad: true });
     const bridge = loadBridge();
