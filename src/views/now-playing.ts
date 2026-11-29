@@ -168,6 +168,7 @@ export function renderNowPlaying(container: HTMLElement): void {
     fontBtn.setAttribute("title", label);
     fontBtn.setAttribute("aria-pressed", String(lyricsSize === "off"));
     fontBtn.classList.toggle("now-playing__mode-btn--off", lyricsSize === "off");
+    syncNudgeVisibility();
   };
 
   const fontBtn = el("button", {
@@ -223,13 +224,84 @@ export function renderNowPlaying(container: HTMLElement): void {
   };
   updateQualityBadge();
 
+  // ── Lyrics timing nudge ───────────────────
+  // LRCLIB timings are often a little off. Bare text like the quality label;
+  // the nudge is remembered for each song.
+  const NUDGE_STEP_MS = 500;
+  const MAX_NUDGE_MS = 10_000;
+  let lyricsOffsetMs = 0;
+  let offsetTrackId: string | null = null;
+  let shownLyrics = playerEngine.currentLyrics;
+
+  const formatOffset = (ms: number): string =>
+    ms === 0 ? "0.0s" : `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(1)}s`;
+
+  const nudgeValueBtn = el("button", {
+    className: "now-playing__nudge-btn now-playing__nudge-value",
+    attrs: { type: "button" },
+    onClick: () => setLyricsOffset(0),
+  });
+
+  const applyLyricsOffset = (ms: number): void => {
+    lyricsOffsetMs = ms;
+    lyricsController.setOffset(ms);
+    nudgeValueBtn.textContent = formatOffset(ms);
+    nudgeValueBtn.classList.toggle("now-playing__nudge-value--nudged", ms !== 0);
+    nudgeValueBtn.disabled = ms === 0;
+    const timing =
+      ms === 0
+        ? "Lyrics timing as published"
+        : `Lyrics ${(Math.abs(ms) / 1000).toFixed(1)} s ${ms > 0 ? "sooner" : "later"} for this song`;
+    nudgeValueBtn.setAttribute("title", ms === 0 ? timing : `${timing}. Click to reset.`);
+    nudgeValueBtn.setAttribute("aria-label", ms === 0 ? timing : `${timing}. Reset`);
+  };
+
+  const setLyricsOffset = (ms: number): void => {
+    const next = Math.max(-MAX_NUDGE_MS, Math.min(MAX_NUDGE_MS, ms));
+    if (next === lyricsOffsetMs || !offsetTrackId) return;
+    applyLyricsOffset(next);
+    storage.saveLyricsOffset(offsetTrackId, next);
+  };
+
+  const loadLyricsOffset = (track: Track | null): void => {
+    offsetTrackId = track?.id ?? null;
+    applyLyricsOffset(track ? storage.getLyricsOffset(track.id) : 0);
+  };
+
+  const nudgeGroup = el("div", {
+    className: "now-playing__nudge",
+    attrs: { role: "group", "aria-label": "Lyrics timing" },
+    children: [
+      el("button", {
+        className: "now-playing__nudge-btn",
+        text: "−0.5",
+        attrs: { type: "button", title: "Lyrics too early? Show them 0.5 s later", "aria-label": "Show lyrics 0.5 seconds later" },
+        onClick: () => setLyricsOffset(lyricsOffsetMs - NUDGE_STEP_MS),
+      }),
+      nudgeValueBtn,
+      el("button", {
+        className: "now-playing__nudge-btn",
+        text: "+0.5",
+        attrs: { type: "button", title: "Lyrics too late? Show them 0.5 s sooner", "aria-label": "Show lyrics 0.5 seconds sooner" },
+        onClick: () => setLyricsOffset(lyricsOffsetMs + NUDGE_STEP_MS),
+      }),
+    ],
+  });
+
+  // Only timed lyrics can be nudged, and only while they are on screen.
+  const syncNudgeVisibility = (): void => {
+    nudgeGroup.hidden = !shownLyrics?.isSynced || shownLyrics.lines.length === 0 || lyricsSize === "off";
+  };
+  loadLyricsOffset(currentTrack);
+  syncNudgeVisibility();
+
   const topBar = el("div", {
     className: "now-playing__topbar",
     children: [
       closeBtn,
       el("div", {
         className: "now-playing__topbar-actions",
-        children: [qualityBadgeBtn, fontBtn, fullscreenBtn],
+        children: [nudgeGroup, qualityBadgeBtn, fontBtn, fullscreenBtn],
       }),
     ],
   });
@@ -338,6 +410,7 @@ export function renderNowPlaying(container: HTMLElement): void {
 
   unsubs.push(
     playerEngine.on("trackChange", (track: Track | null) => {
+      if (track?.id !== offsetTrackId) loadLyricsOffset(track);
       if (track) {
         artImg.src = track.artworkUrl || "/artwork-placeholder.svg";
         artImg.alt = track.title || "Track artwork";
@@ -387,7 +460,9 @@ export function renderNowPlaying(container: HTMLElement): void {
 
   unsubs.push(
     playerEngine.on("lyricsChange", (lyrics) => {
+      shownLyrics = lyrics;
       lyricsController.setLyrics(lyrics);
+      syncNudgeVisibility();
     }),
   );
 

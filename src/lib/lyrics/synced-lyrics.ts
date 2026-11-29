@@ -87,6 +87,9 @@ function createPauseDots(): HTMLElement {
 export class LyricsController {
   private data: LyricsData | null = null;
   private activeIndex = -1;
+  /** Timing nudge: positive shows every line this many milliseconds sooner. */
+  private offsetMs = 0;
+  private lastTimeSeconds: number | null = null;
   private container: HTMLElement | null = null;
   private isUserScrolling = false;
   private userScrollTimeout: number | null = null;
@@ -157,10 +160,18 @@ export class LyricsController {
     }
   }
 
+  /** Shifts every line by `offsetMs`; positive shows lines sooner. */
+  setOffset(offsetMs: number): void {
+    if (offsetMs === this.offsetMs) return;
+    this.offsetMs = offsetMs;
+    if (this.lastTimeSeconds !== null) this.updateTime(this.lastTimeSeconds);
+  }
+
   updateTime(currentTimeSeconds: number): void {
+    this.lastTimeSeconds = currentTimeSeconds;
     if (!this.data || !this.data.isSynced || this.data.lines.length === 0) return;
 
-    const currentMs = currentTimeSeconds * 1000;
+    const currentMs = currentTimeSeconds * 1000 + this.offsetMs;
     const lines = this.data.lines;
 
     // Find the current active line
@@ -226,7 +237,8 @@ export class LyricsController {
         p.classList.add("lyrics__line--synced");
         p.addEventListener("click", () => {
           if (this.onSeekRequest) {
-            this.onSeekRequest(line.timeMs / 1000);
+            // Seek to where the nudged line plays, so it lights up as it is sung.
+            this.onSeekRequest(Math.max(0, line.timeMs - this.offsetMs) / 1000);
           }
         });
       }

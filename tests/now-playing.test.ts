@@ -11,6 +11,8 @@ import { renderSettings } from "../src/views/settings";
 import { AmbientVisualRenderer } from "../src/lib/visuals/ambient-renderer";
 import { storage } from "../src/lib/storage";
 import { router } from "../src/lib/router";
+import { playerEngine } from "../src/lib/playback/engine";
+import { parseLrc } from "../src/lib/lyrics/synced-lyrics";
 
 describe("Now Playing fullscreen presentation", () => {
   beforeEach(() => {
@@ -157,5 +159,82 @@ describe("Now Playing fullscreen presentation", () => {
 
     router.navigate("/");
     window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+});
+
+describe("Now Playing lyrics timing nudge", () => {
+  const song = { id: "nudge_song", title: "Song", artist: "Artist", duration: 200, artworkUrl: "" };
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
+    vi.spyOn(AmbientVisualRenderer.prototype, "setMode").mockImplementation(() => {});
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(song);
+    vi.spyOn(playerEngine, "currentState", "get").mockReturnValue({
+      ...playerEngine.currentState,
+      currentTrack: song,
+      currentTime: 1.5,
+    });
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function open(lyrics = parseLrc("[00:01.00]First\n[00:03.00]Second", song.id)) {
+    vi.spyOn(playerEngine, "currentLyrics", "get").mockReturnValue(lyrics);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    renderNowPlaying(container);
+    const buttons = container.querySelectorAll<HTMLButtonElement>(".now-playing__nudge-btn");
+    return {
+      container,
+      group: container.querySelector<HTMLElement>(".now-playing__nudge")!,
+      later: buttons[0],
+      value: buttons[1],
+      sooner: buttons[2],
+      active: () => container.querySelector(".lyrics__line--active")?.textContent,
+    };
+  }
+
+  it("sits just before the quality label as plain text", () => {
+    const { container, group, later, value, sooner } = open();
+    const actions = container.querySelector(".now-playing__topbar-actions")!;
+    expect(actions.firstElementChild).toBe(group);
+    expect(group.nextElementSibling?.classList.contains("now-playing__quality-badge")).toBe(true);
+    expect([later.textContent, value.textContent, sooner.textContent]).toEqual(["−0.5", "0.0s", "+0.5"]);
+    expect(group.hidden).toBe(false);
+  });
+
+  it("shifts the lyrics, remembers the nudge for the song, and resets from the value", () => {
+    let page = open();
+    expect(page.active()).toBe("First");
+
+    page.sooner.click();
+    page.sooner.click();
+    page.sooner.click();
+    expect(page.value.textContent).toBe("+1.5s");
+    expect(page.active()).toBe("Second");
+    expect(storage.getLyricsOffset(song.id)).toBe(1500);
+
+    document.body.replaceChildren();
+    page = open();
+    expect(page.value.textContent).toBe("+1.5s");
+    expect(page.active()).toBe("Second");
+
+    page.value.click();
+    expect(page.value.textContent).toBe("0.0s");
+    expect(page.active()).toBe("First");
+    expect(storage.getLyricsOffset(song.id)).toBe(0);
+
+    page.later.click();
+    expect(page.value.textContent).toBe("−0.5s");
+  });
+
+  it("hides for lyrics without timing", () => {
+    const { group } = open({ trackId: song.id, isSynced: false, lines: [{ timeMs: 0, text: "Words" }], plainLyrics: "Words" });
+    expect(group.hidden).toBe(true);
   });
 });
