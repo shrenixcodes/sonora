@@ -28,6 +28,7 @@ pnpm test
 pnpm build
 cd src-tauri
 cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cd ..
 pnpm tauri:build
@@ -35,9 +36,14 @@ pnpm tauri:build
 
 To change the app version, run `pnpm version:bump <major.minor.patch>`; it updates `package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, and the frontend fallback together.
 
-Before a release, run `pnpm filters:refresh` to update the ad filter lists bundled in `src-tauri/filters/` and the commits named in their `NOTICE.txt`. Sonora downloads fresh lists by itself once a day; the bundled copies are what it uses on first launch and whenever that download fails.
-
 Describe the problem, the final behavior, and the checks you ran in your pull request. If a check cannot run in your environment, explain why. For UI changes, include a genuine capture from the Windows app with account details and personal listening data removed (see [the capture guide](docs/design/captures.md)).
+
+## Releases
+
+1. Run `pnpm filters:refresh` to update the ad filter lists bundled in `src-tauri/filters/` and the commits named in their `NOTICE.txt`. Sonora downloads fresh lists by itself once a day; the bundled copies are what it uses on first launch and whenever that download fails.
+2. Run `pnpm version:bump <version>` and move the `[Unreleased]` notes in `CHANGELOG.md` under a dated `## [<version>]` heading.
+3. Merge to `main`, then tag it: `git tag v<version>` and `git push origin v<version>`.
+4. The [release workflow](.github/workflows/release.yml) checks that the tag matches the app version, runs every check, builds the installer on GitHub, and attaches it to a draft release with that version's changelog notes. Edit the notes if you like and publish the draft; the in-app updater only sees published releases.
 
 ## Design
 

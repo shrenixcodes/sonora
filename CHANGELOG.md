@@ -6,6 +6,14 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Playback and interface
+- Updates no longer install by themselves at launch, which closed Sonora mid-song: a notice offers "Update now" or "Later", and says so if an install you started fails. **Settings → About Sonora → Install Updates Automatically** (off by default) brings back installing at launch.
+- Long intros in synced lyrics show filling dots until the first line, like other instrumental breaks.
+
+### Documentation and maintenance
+- Added `pnpm filters:refresh`, which updates the bundled ad filter lists and their `NOTICE.txt` commits; the bundled lists are refreshed to 29 Nov 2026.
+- Releases are built on GitHub: pushing a `v<version>` tag runs every check, builds the installer, and attaches it to a draft release with the version's changelog notes. CI actions are pinned to exact commits, and CI now runs `cargo clippy`.
+
 ---
 
 ## [0.8.26] – 2026-11-29
