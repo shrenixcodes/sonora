@@ -1,0 +1,57 @@
+name: YouTube Music check
+
+# Sonora reads YouTube Music's own page data, which YouTube can change without
+# notice. Once a day this runs Sonora's catalog code on live data (signed out)
+# and opens an issue when it stops working, before users find empty pages.
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live YouTube Music check
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to exact commits; the comment names the release.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 12.21.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:live
+
+  report:
+    name: Report a failed check
+    needs: live
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue unless one is already open
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="YouTube Music check failed"
+          existing="$(gh issue list --state open --search "\"$title\" in:title" --json number -q '.[0].number')"
+          body="The daily live check could not read YouTube Music: $RUN_URL
+
+          If the log shows an HTTP error, YouTube may only have been unreachable from GitHub; run the check again before changing anything. If a page came back but a check found nothing, YouTube has likely changed its data and Sonora's parsers (src/lib/ytm/parse.ts) need updating."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
