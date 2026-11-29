@@ -640,6 +640,8 @@ mod window_state {
 
     use tauri::{Emitter, Runtime, WebviewWindow};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+
+    use crate::webview_memory::{MemoryTarget, set_memory_target};
     use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -756,6 +758,13 @@ mod window_state {
             let target = target.clone();
             thread::spawn(move || {
                 let _ = target.emit(event, ());
+                // A minimized interface runs lean like the hidden YouTube Music
+                // page, and gets its full memory back as it is restored.
+                match event {
+                    "sonora://minimize" => set_memory_target(&target, MemoryTarget::Low),
+                    "sonora://restore" => set_memory_target(&target, MemoryTarget::Normal),
+                    _ => {}
+                }
             });
         }));
         disable_native_transitions(hwnd);

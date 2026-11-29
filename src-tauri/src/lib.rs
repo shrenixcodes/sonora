@@ -4,6 +4,7 @@ mod audio_devices;
 mod commands;
 mod discord;
 mod updater;
+mod webview_memory;
 mod window_mode;
 mod ytm;
 
