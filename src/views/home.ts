@@ -8,6 +8,7 @@
  */
 
 import { el } from "@/lib/dom";
+import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { catalog, CatalogError, type HomeChip, type HomePage } from "@/lib/ytm/catalog";
 import { account } from "@/lib/ytm/account";
 import { playerEngine } from "@/lib/playback/engine";
@@ -140,7 +141,7 @@ export function renderHome(container: HTMLElement): void {
           children: [
             el("p", { className: "home__hint", text: message }),
             ...(canRetry
-              ? [el("button", { className: "btn btn--secondary", text: "Try again", attrs: { type: "button" }, onClick: () => load(true) })]
+              ? [el("button", { className: "btn btn--secondary", text: "Try again", attrs: { type: "button", [RETRY_ON_RECONNECT]: "" }, onClick: () => load(true) })]
               : []),
           ],
         }),

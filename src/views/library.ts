@@ -7,6 +7,7 @@
  */
 
 import { el, formatTime } from "@/lib/dom";
+import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { showPromptDialog } from "@/components/modal-dialog";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
@@ -91,7 +92,7 @@ export function renderLibrary(container: HTMLElement): void {
 
 function libraryNotice(err: unknown, what: string): HTMLElement {
   const message = err instanceof CatalogError ? err.message : `Couldn't load your ${what} from YouTube Music.`;
-  return el("p", { className: "home__hint", text: message });
+  return el("p", { className: "home__hint", text: message, attrs: { [RETRY_ON_RECONNECT]: "" } });
 }
 
 function signInHint(what: string): HTMLElement {

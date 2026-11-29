@@ -977,6 +977,43 @@
 .song-radio-btn svg { width: 16px; height: 16px; }
 .song-radio-status { pointer-events: none; position: fixed; right: calc(var(--frame-r) + 20px); bottom: calc(var(--frame-b) + 100px); z-index: var(--z-toast); padding: 10px 14px; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-lg); }
 
+/* "You're offline" / "You're back online": a small pill centred under the title bar. */
+.connection-notice {
+  position: fixed;
+  top: calc(var(--frame-y) + 60px);
+  left: calc(var(--frame-x) + var(--frame-w) / 2);
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  pointer-events: none;
+  animation: fadeIn var(--duration-fast) var(--ease-out);
+}
+
+.connection-notice[hidden] {
+  display: none;
+}
+
+.connection-notice__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-warning);
+}
+
+.connection-notice--online .connection-notice__dot {
+  background: var(--color-success);
+}
+
 .update-toast {
   position: fixed;
   right: calc(var(--frame-r) + 20px);

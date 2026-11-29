@@ -6,6 +6,7 @@
  */
 
 import { el, formatTime } from "@/lib/dom";
+import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
 import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikes } from "@/components/track-links";
@@ -162,7 +163,7 @@ export function renderSearch(container: HTMLElement): void {
       const retry = el("button", {
         className: "btn btn--secondary",
         text: "Try again",
-        attrs: { type: "button" },
+        attrs: { type: "button", [RETRY_ON_RECONNECT]: "" },
         onClick: () => search(query),
       });
       showState("Search didn't work", message, canRetry ? retry : undefined);

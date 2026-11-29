@@ -3,6 +3,7 @@
  */
 
 import { el, formatTime } from "@/lib/dom";
+import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
 import { createTrackAlbumControl, syncTrackRowLikes } from "@/components/track-links";
@@ -322,7 +323,7 @@ export function renderArtist(container: HTMLElement): void {
           className: "home__notice",
           children: [
             el("p", { className: "home__hint", text: message }),
-            el("button", { className: "btn btn--secondary", text: "Try again", attrs: { type: "button" }, onClick: load }),
+            el("button", { className: "btn btn--secondary", text: "Try again", attrs: { type: "button", [RETRY_ON_RECONNECT]: "" }, onClick: load }),
             el("button", {
               className: "btn btn--secondary",
               text: "Search in library",
