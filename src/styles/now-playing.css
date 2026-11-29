@@ -316,6 +316,53 @@
   color: rgba(255, 255, 255, 0.4);
 }
 
+/* ── Instrumental break: dots that fill across the pause ── */
+/* --pause-progress (0–1) is set from playback time; each dot fills over its third. */
+
+.lyrics__pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  height: 1.4em;
+  vertical-align: middle;
+}
+
+.lyrics__pause-dot {
+  --dot-fill: clamp(0, calc(var(--pause-progress, 0) * 3 - var(--dot)), 1);
+  width: 0.34em;
+  height: 0.34em;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  opacity: calc(0.45 + 0.55 * var(--dot-fill));
+  transform: scale(calc(0.7 + 0.3 * var(--dot-fill)));
+  /* Progress arrives a few times a second; glide between the steps. */
+  transition: opacity 260ms linear, transform 260ms linear, box-shadow 260ms linear;
+}
+
+.lyrics__line--pause.lyrics__line--active .lyrics__pause-dot {
+  box-shadow: 0 0 calc(14px * var(--dot-fill)) color-mix(in oklab, var(--color-accent) 70%, transparent);
+}
+
+.lyrics__line--pause.lyrics__line--active .lyrics__pause {
+  animation: lyrics-pause-breathe 2.4s var(--ease-out) infinite;
+  transform-origin: left center;
+}
+
+@keyframes lyrics-pause-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lyrics__line--pause.lyrics__line--active .lyrics__pause {
+    animation: none;
+  }
+
+  .lyrics__pause-dot {
+    transition: none;
+  }
+}
+
 .lyrics__empty {
   display: flex;
   align-items: center;

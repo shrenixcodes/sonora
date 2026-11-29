@@ -50,6 +50,40 @@ export function parseLrc(lrcText: string, trackId = ""): LyricsData {
   };
 }
 
+/** Lines light up slightly before their timestamp, which reads as on time. */
+const LINE_LEAD_MS = 200;
+/** Dots shown for an instrumental break; they fill one after another across it. */
+const PAUSE_DOTS = 3;
+
+/** A synced line with no words, or only music notes, marks an instrumental break. */
+export function isPauseLine(text: string): boolean {
+  return text.replace(/[\s♪♫♬♩]/g, "") === "";
+}
+
+/**
+ * How far through an instrumental break the song is, from 0 to 1. The break
+ * runs until the next line starts; a break with nothing after it never fills.
+ */
+export function pauseProgress(lines: LyricsLine[], index: number, currentMs: number): number {
+  const start = lines[index]?.timeMs ?? 0;
+  const end = lines[index + 1]?.timeMs;
+  if (end === undefined || end <= start) return 0;
+  return Math.min(1, Math.max(0, (currentMs - start) / (end - start)));
+}
+
+function createPauseDots(): HTMLElement {
+  const dots = document.createElement("span");
+  dots.className = "lyrics__pause";
+  dots.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < PAUSE_DOTS; i++) {
+    const dot = document.createElement("span");
+    dot.className = "lyrics__pause-dot";
+    dot.style.setProperty("--dot", String(i));
+    dots.appendChild(dot);
+  }
+  return dots;
+}
+
 export class LyricsController {
   private data: LyricsData | null = null;
   private activeIndex = -1;
@@ -132,7 +166,7 @@ export class LyricsController {
     // Find the current active line
     let newIndex = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].timeMs <= currentMs + 200) { // 200ms lead for natural feel
+      if (lines[i].timeMs <= currentMs + LINE_LEAD_MS) {
         newIndex = i;
       } else {
         break;
@@ -146,6 +180,17 @@ export class LyricsController {
         this.scrollToActive();
       }
     }
+    this.fillActivePause(currentMs);
+  }
+
+  /** Fills the dots of the break being played, in step with the song. */
+  private fillActivePause(currentMs: number): void {
+    if (!this.container || !this.data || this.activeIndex < 0) return;
+    if (!isPauseLine(this.data.lines[this.activeIndex].text)) return;
+    const active = this.container.querySelector<HTMLElement>(`.lyrics__line[data-index="${this.activeIndex}"]`);
+    // The same lead as the highlight, so the last dot fills as the next line lights up.
+    const progress = pauseProgress(this.data.lines, this.activeIndex, currentMs + LINE_LEAD_MS);
+    active?.style.setProperty("--pause-progress", progress.toFixed(3));
   }
 
   private render(): void {
@@ -167,7 +212,15 @@ export class LyricsController {
       const p = document.createElement("p");
       p.className = "lyrics__line";
       p.dataset.index = String(index);
-      p.textContent = line.text || "♪";
+      if (this.data?.isSynced && isPauseLine(line.text)) {
+        p.classList.add("lyrics__line--pause");
+        const label = document.createElement("span");
+        label.className = "visually-hidden";
+        label.textContent = "Instrumental";
+        p.append(createPauseDots(), label);
+      } else {
+        p.textContent = line.text || "♪";
+      }
 
       if (this.data?.isSynced) {
         p.classList.add("lyrics__line--synced");
@@ -190,6 +243,10 @@ export class LyricsController {
     const lineElements = this.container.querySelectorAll(".lyrics__line");
 
     lineElements.forEach((el, idx) => {
+      // Breaks already played stay full; ones still ahead stay empty.
+      if (idx !== this.activeIndex && el.classList.contains("lyrics__line--pause")) {
+        (el as HTMLElement).style.setProperty("--pause-progress", idx < this.activeIndex ? "1" : "0");
+      }
       if (idx === this.activeIndex) {
         el.classList.add("lyrics__line--active");
         el.classList.remove("lyrics__line--passed");
