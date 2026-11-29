@@ -31,6 +31,15 @@ describe("parseLrc", () => {
     });
   });
 
+  it("keeps lines whose timestamps have one fractional digit or none", () => {
+    const parsed = parseLrc("[01:02.5]Tenths\n[00:03]Whole seconds\n[00:04.125]Milliseconds");
+    expect(parsed.lines).toEqual([
+      { timeMs: 3000, text: "Whole seconds" },
+      { timeMs: 4125, text: "Milliseconds" },
+      { timeMs: 62500, text: "Tenths" },
+    ]);
+  });
+
   it("parses multiple timestamps per line and sorts chronologically", () => {
     const lrc = `
       [00:20.00][00:10.00]Repeated chorus line
