@@ -150,6 +150,18 @@ export class PlayQueue {
     return true;
   }
 
+  /**
+   * Makes a track the page started by itself (YouTube Music's autoplay) the
+   * current one: jumps to it if it is queued, otherwise inserts it right after
+   * the track it followed, so previous() steps back to that track.
+   */
+  adopt(track: Track): void {
+    if (this.jumpTo(track.id)) return;
+    this.tracks.push(track);
+    this.position += 1;
+    this.order.splice(this.position, 0, this.tracks.length - 1);
+  }
+
   setShuffle(on: boolean): void {
     if (on === this.shuffled) return;
     this.shuffled = on;
