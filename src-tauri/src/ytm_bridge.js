@@ -50,6 +50,13 @@
   let lastSonoraVolume = 1.0;
   const trackAudioMeta = new Map();
   const trackQualityOverride = new Map();
+  /**
+   * Commands that mean Sonora has decided what plays next. The "ended" handler
+   * mutes the element until one arrives; each of them unmutes it, whether it
+   * loads Sonora's next track, hands over to YouTube Music's autoplay, or
+   * replays the song that just finished.
+   */
+  const UNMUTING_ACTIONS = new Set(["play", "toggle", "load", "next", "previous", "seek"]);
 
   const normalizeAudioConfig = (raw) => {
     const src = raw && typeof raw === "object" ? raw : {};
@@ -765,8 +772,10 @@
     }
 
     // Handled separately: silence the element immediately so YTM's autoplay
-    // cannot be heard during the IPC round-trip before Sonora loads its own
-    // next track. The "load" command restores mute state.
+    // cannot be heard during the IPC round-trip before Sonora picks the next
+    // track. Any command in UNMUTING_ACTIONS restores sound. An ad ending is
+    // left alone: Sonora sends nothing for it, so the song after it would
+    // play muted.
     element.addEventListener("ended", () => {
       clearStallTimer();
       if (
@@ -776,7 +785,7 @@
       ) {
         return;
       }
-      if (video) {
+      if (video && !isAdPlaying()) {
         video.muted = true;
         video.pause();
       }
@@ -990,6 +999,7 @@
         return;
       }
       const p = player();
+      if (video && video.muted && UNMUTING_ACTIONS.has(action)) video.muted = false;
       switch (action) {
         case "play":
           syncAudioGraph();
@@ -1007,9 +1017,6 @@
           }
           break;
         case "load":
-          // Restore mute state before loading: the "ended" handler muted the
-          // element to silence YTM's autoplay while the IPC round-trip ran.
-          if (video) video.muted = false;
           // Swapping the track inside the running page skips reloading the
           // whole YouTube Music app, which took seconds and dropped the audio.
           if (typeof value === "string") {
