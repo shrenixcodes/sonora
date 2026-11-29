@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { storage, DEFAULT_SETTINGS } from "../src/lib/storage";
+import { PlayQueue } from "../src/lib/playback/queue";
 import type { Track, Playlist } from "../src/types/music";
 
 describe("StorageService", () => {
@@ -172,5 +173,57 @@ describe("StorageService", () => {
     });
     expect(events).toEqual([]);
     unsub();
+  });
+
+  describe("queues longer than the saved limit", () => {
+    const many = Array.from({ length: 600 }, (_, i): Track => ({
+      id: `long_${i}`,
+      title: `Song ${i}`,
+      artist: "Artist",
+      duration: 100,
+      artworkUrl: "",
+    }));
+
+    function reopen(queue: PlayQueue): PlayQueue {
+      storage.saveQueue(queue.snapshot());
+      const saved = storage.getSavedQueue()!;
+      expect(saved.tracks.length).toBe(500);
+      const restored = new PlayQueue();
+      restored.restore(saved);
+      return restored;
+    }
+
+    it("reopen at the song that was playing", () => {
+      const queue = new PlayQueue();
+      queue.set(many, many[550]);
+      const restored = reopen(queue);
+
+      expect(restored.current?.id).toBe("long_550");
+      expect(restored.upcoming.map((t) => t.id)).toEqual(queue.upcoming.map((t) => t.id));
+      expect(restored.previous("off")?.id).toBe("long_549");
+    });
+
+    it("keep the upcoming songs ahead of the current one", () => {
+      const queue = new PlayQueue();
+      queue.set(many, many[10]);
+      const restored = reopen(queue);
+
+      expect(restored.current?.id).toBe("long_10");
+      expect(restored.upcoming).toHaveLength(489);
+      expect(restored.upcoming[0].id).toBe("long_11");
+    });
+
+    it("keep the shuffled play order", () => {
+      let seed = 11;
+      const queue = new PlayQueue(() => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646);
+      queue.setShuffle(true);
+      queue.set(many, many[0]);
+      for (let i = 0; i < 300; i++) queue.next("off");
+      const playing = queue.current!.id;
+      const restored = reopen(queue);
+
+      expect(restored.current?.id).toBe(playing);
+      expect(restored.upcoming.map((t) => t.id)).toEqual(queue.upcoming.map((t) => t.id));
+    });
   });
 });
