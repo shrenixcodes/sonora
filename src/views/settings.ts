@@ -229,6 +229,13 @@ export function renderSettings(container: HTMLElement): void {
         createVersionRow(),
         createAboutUpdatesRow(),
         createSettingRow(
+          "Install Updates Automatically",
+          "Download and install new versions at launch without asking. Sonora closes while the installer runs.",
+          createToggle(currentSettings.autoInstallUpdates, (val) => {
+            storage.saveSettings({ autoInstallUpdates: val });
+          }),
+        ),
+        createSettingRow(
           "Architecture",
           "Tauri 2 • Rust Backend • WebGL Ambient Shaders • Vite",
           el("span", { className: "settings__tag", text: "Lightweight" }),

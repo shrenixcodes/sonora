@@ -90,6 +90,14 @@ describe("UI navigation, dialogs, theme scoping, and player keyboard accessibili
       expect(host.textContent).toContain("Up to date");
     });
 
+    const autoInstallRow = Array.from(host.querySelectorAll(".settings__row")).find((row) =>
+      row.textContent?.includes("Install Updates Automatically"),
+    )!;
+    const autoInstallToggle = autoInstallRow.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(autoInstallToggle.getAttribute("aria-checked")).toBe("false");
+    autoInstallToggle.click();
+    expect(storage.getSettings().autoInstallUpdates).toBe(true);
+
     const openAboutBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "Open About")!;
     expect(openAboutBtn).toBeDefined();
     openAboutBtn.click();

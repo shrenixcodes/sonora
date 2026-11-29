@@ -1,5 +1,5 @@
 /**
- * Application update checker and launch auto-updater.
+ * Application update checker.
  *
  * Uses Tauri Rust commands so GitHub API requests and installer downloads obey
  * the WebView CSP and run natively on desktop launches.
@@ -97,7 +97,7 @@ export function describeUpdateSnapshot(snapshot: UpdaterSnapshot): { label: stri
         detail: error ?? "Check your internet connection and try again",
       };
     default:
-      return { label: "Automatic updates enabled", detail: "Checks for new releases on launch" };
+      return { label: "Update checks on launch", detail: "Checks GitHub Releases each time Sonora starts" };
   }
 }
 
@@ -214,12 +214,16 @@ export class UpdaterService extends EventEmitter<UpdaterEvents> {
     }
   }
 
-  /** Checks once on desktop startup and automatically triggers the update if available. */
-  async autoUpdateOnLaunch(): Promise<void> {
+  /**
+   * Checks once on desktop startup. Installing closes Sonora, so it only
+   * happens here when the user turned on automatic installs; otherwise the
+   * update notice asks first.
+   */
+  async checkOnLaunch(autoInstall: boolean): Promise<void> {
     if (this.launchChecked) return;
     this.launchChecked = true;
     const result = await this.checkForUpdates();
-    if (result?.updateAvailable && result.installerUrl && isTauri()) {
+    if (autoInstall && result?.updateAvailable && result.installerUrl && isTauri()) {
       await this.installUpdate();
     }
   }
