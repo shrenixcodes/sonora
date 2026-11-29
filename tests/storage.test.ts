@@ -175,6 +175,21 @@ describe("StorageService", () => {
     unsub();
   });
 
+  it("remembers lyric timing per song and forgets the oldest past the limit", () => {
+    expect(storage.getLyricsOffset("song_a")).toBe(0);
+    storage.saveLyricsOffset("song_a", 1500);
+    storage.saveLyricsOffset("song_b", -500);
+    expect(storage.getLyricsOffset("song_a")).toBe(1500);
+    expect(storage.getLyricsOffset("song_b")).toBe(-500);
+
+    storage.saveLyricsOffset("song_b", 0);
+    expect(JSON.parse(localStorage.getItem("sonora:lyrics_offsets")!)).toEqual({ song_a: 1500 });
+
+    for (let i = 0; i < 500; i++) storage.saveLyricsOffset(`many_${i}`, 500);
+    expect(storage.getLyricsOffset("song_a")).toBe(0);
+    expect(storage.getLyricsOffset("many_499")).toBe(500);
+  });
+
   describe("queues longer than the saved limit", () => {
     const many = Array.from({ length: 600 }, (_, i): Track => ({
       id: `long_${i}`,

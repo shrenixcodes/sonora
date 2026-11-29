@@ -19,9 +19,12 @@ const STORAGE_KEYS = {
   PLAYLISTS: "sonora:playlists",
   QUEUE: "sonora:queue",
   LAST_TRACK: "sonora:last_track",
+  LYRICS_OFFSETS: "sonora:lyrics_offsets",
 } as const;
 
 const MAX_SAVED_QUEUE_TRACKS = 500;
+/** Songs whose lyric timing nudge is remembered; the least recently nudged are forgotten first. */
+const MAX_LYRICS_OFFSETS = 500;
 
 function isValidTrack(value: unknown): value is Track {
   if (!value || typeof value !== "object") return false;
@@ -316,6 +319,35 @@ class StorageService extends EventEmitter<StorageEvents> {
       localStorage.setItem(STORAGE_KEYS.QUEUE, JSON.stringify(capSavedQueue(state)));
     } catch (err) {
       console.error("[Storage] Failed to save queue:", err);
+    }
+  }
+
+  /** A song's lyric timing nudge in milliseconds; positive shows lines sooner. */
+  getLyricsOffset(trackId: string): number {
+    const value = this.readLyricsOffsets()[trackId];
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  }
+
+  saveLyricsOffset(trackId: string, offsetMs: number): void {
+    const offsets = this.readLyricsOffsets();
+    // Re-adding moves the song to the end, so the oldest nudges are dropped first.
+    delete offsets[trackId];
+    if (offsetMs !== 0) offsets[trackId] = offsetMs;
+    const ids = Object.keys(offsets);
+    for (const id of ids.slice(0, Math.max(0, ids.length - MAX_LYRICS_OFFSETS))) delete offsets[id];
+    try {
+      localStorage.setItem(STORAGE_KEYS.LYRICS_OFFSETS, JSON.stringify(offsets));
+    } catch (err) {
+      console.error("[Storage] Failed to save lyrics timing:", err);
+    }
+  }
+
+  private readLyricsOffsets(): Record<string, number> {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.LYRICS_OFFSETS) ?? "{}") as unknown;
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, number>) : {};
+    } catch {
+      return {};
     }
   }
 
