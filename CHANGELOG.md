@@ -16,6 +16,9 @@ All notable changes to Sonora are documented in this file.
 - Opening Sonora again from Windows search, the Start menu, a shortcut, or the taskbar brings the open window forward instead of starting a second copy.
 - Dragging the seek bar past either end keeps the handle inside the track, and a bar clicked with the mouse no longer shows the keyboard focus ring.
 
+### Security
+- The updater only installs `.exe` assets from Sonora's own GitHub releases, checks every download redirect against GitHub's release storage hosts, and refuses to run an installer whose SHA-256 does not match the digest GitHub lists for it. Releases without a digest open the release page instead.
+
 ### Performance
 - The hidden YouTube Music player keeps only the smallest video stream, and High or Lossless no longer ask it for HD video.
 - The compiled ad filter is cached on disk, so launches skip re-parsing the 2.5 MB of filter lists.

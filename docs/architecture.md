@@ -30,7 +30,7 @@ flowchart LR
 | [audio_devices.rs](../src-tauri/src/audio_devices.rs) | `get_audio_output_devices`, `set_audio_output_device` — enumerates Windows Core Audio endpoints and routes Sonora's process tree (`sonora.exe` + WebView2 children) via `AudioPolicyConfig` |
 | [window_mode.rs](../src-tauri/src/window_mode.rs) | `set_floating_regions`, `present_main_window`, `follow_cursor_to_monitor`, `settle_restored_window` — samples the cursor in floating layout (`50ms` near a panel, up to `250ms` far from one, `500ms` idle) so transparent gaps pass clicks to the desktop; moves the window to another monitor when the frame is dropped there and turns Windows snaps into frame placements; emits `sonora://will-minimize`, `sonora://minimize`, and `sonora://restore` |
 | [discord.rs](../src-tauri/src/discord.rs) | `discord_set_activity`, `discord_clear_activity` — background worker maintaining Discord IPC (*Listening to Sonora*) with `15s` reconnect and `60s` keepalive refresh |
-| [updater.rs](../src-tauri/src/updater.rs) | `check_for_updates`, `install_update` — checks GitHub Releases API, downloads the Windows NSIS installer to `%TEMP%\sonora-updates`, launches it, and exits |
+| [updater.rs](../src-tauri/src/updater.rs) | `check_for_updates`, `install_update` — checks GitHub Releases API, downloads the Windows NSIS installer from Sonora's own release to `%TEMP%\sonora-updates`, checks its SHA-256 against the release asset digest, launches it, and exits |
 
 ## Frontend Layout & Routing
 
