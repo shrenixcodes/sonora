@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { storage, DEFAULT_SETTINGS } from "../src/lib/storage";
 import type { Track, Playlist } from "../src/types/music";
 
@@ -139,5 +139,38 @@ describe("StorageService", () => {
     storage.saveLastTrack(null);
     expect(storage.getSavedQueue()).toBeNull();
     expect(storage.getLastTrack()).toBeNull();
+  });
+
+  it("leaves a like unchanged when it cannot be saved", () => {
+    const sampleTrack: Track = { id: "like_fail", title: "Song", artist: "Artist", duration: 100, artworkUrl: "" };
+    const events: unknown[] = [];
+    const unsub = storage.on("likeChange", (e) => events.push(e));
+    const whileSavesFail = (run: () => void) => {
+      const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      });
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        run();
+      } finally {
+        setItem.mockRestore();
+        error.mockRestore();
+      }
+    };
+
+    whileSavesFail(() => {
+      expect(storage.toggleLike(sampleTrack)).toBe(false);
+      expect(storage.isLiked(sampleTrack.id)).toBe(false);
+    });
+    expect(events).toEqual([]);
+
+    storage.toggleLike(sampleTrack);
+    events.length = 0;
+    whileSavesFail(() => {
+      expect(storage.toggleLike(sampleTrack)).toBe(true);
+      expect(storage.isLiked(sampleTrack.id)).toBe(true);
+    });
+    expect(events).toEqual([]);
+    unsub();
   });
 });

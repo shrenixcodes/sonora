@@ -134,17 +134,16 @@ class StorageService extends EventEmitter<StorageEvents> {
     return this.readLikedCache().ids.has(trackId);
   }
 
+  /** Likes or unlikes a track and returns whether it is liked now. A change that cannot be saved is not made. */
   toggleLike(track: Track): boolean {
     const liked = this.getLikedTracks();
     const idx = liked.findIndex((t) => t.id === track.id);
-    let isNowLiked = false;
+    const wasLiked = idx !== -1;
 
-    if (idx !== -1) {
+    if (wasLiked) {
       liked.splice(idx, 1);
-      isNowLiked = false;
     } else {
       liked.unshift({ ...track, isLiked: true, addedAt: Date.now() });
-      isNowLiked = true;
     }
 
     try {
@@ -152,12 +151,13 @@ class StorageService extends EventEmitter<StorageEvents> {
       localStorage.setItem(STORAGE_KEYS.LIKED_TRACKS, serialized);
       this.likedCache = { raw: serialized, tracks: liked, ids: new Set(liked.map((t) => t.id)) };
     } catch (err) {
+      // Reporting the change anyway would show a heart that is gone after a restart.
       console.error("[Storage] Failed to save liked tracks:", err);
-      this.likedCache = null;
+      return wasLiked;
     }
 
-    this.emit("likeChange", { trackId: track.id, isLiked: isNowLiked, track });
-    return isNowLiked;
+    this.emit("likeChange", { trackId: track.id, isLiked: !wasLiked, track });
+    return !wasLiked;
   }
 
   getHistory(): Track[] {
