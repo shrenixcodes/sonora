@@ -3,6 +3,7 @@
  */
 
 import { el, formatTime } from "@/lib/dom";
+import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { showConfirmDialog, showPromptDialog } from "@/components/modal-dialog";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
@@ -447,7 +448,7 @@ function renderYtmCollectionView(
               el("button", {
                 className: "btn btn--secondary",
                 text: "Try again",
-                attrs: { type: "button" },
+                attrs: { type: "button", [RETRY_ON_RECONNECT]: "" },
                 onClick: load,
               }),
             ],
@@ -525,7 +526,7 @@ function renderYtmCollectionView(
               el("button", {
                 className: "btn btn--secondary",
                 text: "Try again",
-                attrs: { type: "button" },
+                attrs: { type: "button", [RETRY_ON_RECONNECT]: "" },
                 onClick: load,
               }),
             ],

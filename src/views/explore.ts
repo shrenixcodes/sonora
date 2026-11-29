@@ -7,6 +7,7 @@
  */
 
 import { el } from "@/lib/dom";
+import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { catalog, CatalogError } from "@/lib/ytm/catalog";
@@ -129,7 +130,7 @@ async function loadShelves(host: HTMLElement): Promise<void> {
           el("button", {
             className: "btn btn--secondary",
             text: "Try again",
-            attrs: { type: "button" },
+            attrs: { type: "button", [RETRY_ON_RECONNECT]: "" },
             onClick: () => loadShelves(host),
           }),
         ],

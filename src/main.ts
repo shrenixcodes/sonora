@@ -24,6 +24,8 @@ import { showAboutPopup } from "@/components/about-popup";
 import { showSignInConfirmation } from "@/components/sign-in-confirm";
 import { updater } from "@/lib/updater";
 import { mountUpdateToast } from "@/components/update-toast";
+import { mountConnectionNotice } from "@/components/connection-notice";
+import { connection } from "@/lib/connection";
 
 // Views
 import { renderHome } from "@/views/home";
@@ -76,6 +78,7 @@ function init(): void {
   initRestoreAnimation();
   initRubberbandUX();
   initLaunchUpdateCheck();
+  mountConnectionNotice(connection);
 
   // Manual animation preview shortcuts: F8 = Splash, F9 = Taskbar restore
   window.addEventListener("keydown", (e) => {
