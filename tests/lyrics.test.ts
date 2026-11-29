@@ -147,3 +147,48 @@ describe("LyricsService lookups", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("LyricsController instrumental breaks", () => {
+  const progressOf = (container: HTMLElement, index: number) =>
+    container.querySelector<HTMLElement>(`.lyrics__line[data-index="${index}"]`)!.style.getPropertyValue("--pause-progress");
+
+  it("shows blank and note-only lines as dots that fill across the break", () => {
+    const container = document.createElement("div");
+    const controller = new LyricsController();
+    controller.bindContainer(container);
+    controller.setLyrics(parseLrc("[00:01.00]Before\n[00:04.00]\n[00:12.00]After\n[00:20.00]♪"));
+
+    const pauses = container.querySelectorAll(".lyrics__line--pause");
+    expect(pauses).toHaveLength(2);
+    expect(pauses[0].querySelectorAll(".lyrics__pause-dot")).toHaveLength(3);
+    expect(pauses[0].textContent).toBe("Instrumental");
+    expect(container.textContent).not.toContain("♪");
+
+    // A quarter of the way through the 8 s break (allowing the 200 ms lead).
+    controller.updateTime(5.8);
+    expect(progressOf(container, 1)).toBe("0.250");
+    controller.updateTime(11.4);
+    expect(progressOf(container, 1)).toBe("0.950");
+
+    // Once played, a break stays full; seeking back before it empties it.
+    controller.updateTime(13);
+    expect(progressOf(container, 1)).toBe("1");
+    controller.updateTime(1);
+    expect(progressOf(container, 1)).toBe("0");
+
+    // A break with nothing after it never fills.
+    controller.updateTime(30);
+    expect(progressOf(container, 3)).toBe("0.000");
+    controller.destroy();
+  });
+
+  it("keeps plain lyrics as text", () => {
+    const container = document.createElement("div");
+    const controller = new LyricsController();
+    controller.bindContainer(container);
+    controller.setLyrics({ trackId: "p", isSynced: false, lines: [{ timeMs: 0, text: "Just words" }], plainLyrics: "Just words" });
+    expect(container.querySelector(".lyrics__line--pause")).toBeNull();
+    expect(container.textContent).toContain("Just words");
+    controller.destroy();
+  });
+});
