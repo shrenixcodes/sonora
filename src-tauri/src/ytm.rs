@@ -166,11 +166,55 @@ pub fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .build()?;
 
     #[cfg(windows)]
-    adblock::attach(&window)?;
+    {
+        adblock::attach(&window)?;
+        set_memory_target(&window, MemoryTarget::Low);
+    }
     #[cfg(not(windows))]
     let _ = window;
 
     Ok(())
+}
+
+/// How much memory WebView2 should let the YouTube Music page keep.
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MemoryTarget {
+    /// The page is hidden and only plays audio: trim caches and keep it lean.
+    Low,
+    /// The page is on screen for signing in.
+    Normal,
+}
+
+/// The YouTube Music page is never seen while it plays, yet it holds a whole
+/// web app in memory. A low target lets WebView2 trim what an unseen page
+/// does not need, as it does for background tabs; playback carries on.
+#[cfg(windows)]
+fn set_memory_target<R: Runtime>(window: &tauri::WebviewWindow<R>, target: MemoryTarget) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        ICoreWebView2_19,
+    };
+    use windows::core::Interface;
+
+    let result = window.with_webview(move |platform| unsafe {
+        let level = match target {
+            MemoryTarget::Low => COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            MemoryTarget::Normal => COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        let applied = platform
+            .controller()
+            .CoreWebView2()
+            .and_then(|webview| webview.cast::<ICoreWebView2_19>())
+            .and_then(|webview| webview.SetMemoryUsageTargetLevel(level));
+        // Runtimes older than this setting simply keep their usual memory use.
+        if let Err(error) = applied {
+            log::warn!("could not set the YouTube Music page's memory target: {error}");
+        }
+    });
+    if let Err(error) = result {
+        log::warn!("could not reach the YouTube Music webview: {error}");
+    }
 }
 
 /// Keeps the hidden window on YouTube and Google sign-in pages.
@@ -321,6 +365,16 @@ pub fn ytm_set_signin_visible<R: Runtime>(app: AppHandle<R>, visible: bool) -> R
     } else {
         window.hide().and_then(|_| window.set_skip_taskbar(true))
     };
+    // Full memory while the page is on screen, lean again once it is hidden.
+    #[cfg(windows)]
+    set_memory_target(
+        &window,
+        if visible {
+            MemoryTarget::Normal
+        } else {
+            MemoryTarget::Low
+        },
+    );
     result.map_err(|e| e.to_string())
 }
 
