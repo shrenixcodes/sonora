@@ -148,10 +148,34 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
     expect(playShuffled).toHaveBeenCalledWith(tracks);
   });
 
+  it("says when Liked Music loaded only partly, and keeps hearts it already knew", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    // Views left open by earlier tests also reload on sign-in, so answer by phase, not by call.
+    let interrupted = false;
+    vi.spyOn(catalog, "getLikedSongs").mockImplementation(async () =>
+      interrupted ? { tracks: [tracks[2]], complete: false } : { tracks: [tracks[0], tracks[1]], complete: true },
+    );
+    account.update(true);
+    await vi.waitFor(() => expect(likes.isLiked("t2")).toBe(true));
+    interrupted = true;
+
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    window.location.hash = "#/liked";
+    renderLibrary(host);
+
+    await vi.waitFor(() => expect(host.querySelectorAll(".track-row")).toHaveLength(1));
+    expect(host.textContent).toContain("YouTube Music stopped answering after 1 of your likes");
+    // Likes the partial list never reached keep their heart.
+    expect(likes.isLiked("t1")).toBe(true);
+    expect(likes.isLiked("t2")).toBe(true);
+    expect(likes.isLiked("t3")).toBe(true);
+  });
+
   it("enables unliking account-synced tracks in Liked Music", async () => {
     vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
     account.update(true);
-    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[0], tracks[1]]);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue({ tracks: [tracks[0], tracks[1]], complete: true });
     const rateTrack = vi.spyOn(catalog, "rateTrack").mockResolvedValue();
 
     const host = document.createElement("div");
@@ -176,7 +200,7 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
 
   it("shows songs liked on YouTube Music as liked in search, artist, playlist pages and the player bar", async () => {
     vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
-    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[0]]);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue({ tracks: [tracks[0]], complete: true });
     account.update(true);
     await vi.waitFor(() => expect(likes.isLiked("t1")).toBe(true));
     expect(storage.isLiked("t1")).toBe(false);
@@ -225,7 +249,7 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
 
   it("undoes a like or unlike YouTube Music turns down and says so in the player bar", async () => {
     vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
-    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[1]]);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue({ tracks: [tracks[1]], complete: true });
     account.update(true);
     await vi.waitFor(() => expect(likes.isLiked("t2")).toBe(true));
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -256,7 +280,7 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
 
   it("saves a like locally once YouTube Music takes it", async () => {
     vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
-    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([]);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue({ tracks: [], complete: true });
     account.update(true);
     let accept!: () => void;
     vi.spyOn(catalog, "rateTrack").mockReturnValue(new Promise<void>((resolve) => (accept = resolve)));
