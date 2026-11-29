@@ -1,7 +1,7 @@
 //! YouTube Music bridge.
 //!
 //! Sonora plays music through the official music.youtube.com web app running
-//! in a hidden webview with its own browser profile. The page reports playback
+//! in a hidden webview on the interface's WebView2 engine. The page reports playback
 //! state through a single command (`ytm_report`), and the main window controls
 //! playback through a fixed set of validated commands (`ytm_control`).
 
@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url, Webview, WebviewUrl, WebviewWindowBuilder};
 
+use crate::shared_profile::{BROWSER_ARGS, LEGACY_PROFILE};
 use crate::webview_memory::{MemoryTarget, set_memory_target};
 
 pub const YTM_LABEL: &str = "ytm";
@@ -28,10 +29,6 @@ const AD_FILTER_SCRIPT: &str = include_str!("ytm_ad_filter.js");
 #[cfg(windows)]
 #[path = "adblock.rs"]
 mod adblock;
-
-/// wry passes these by default; setting our own arguments replaces them, so they are repeated here.
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-     --autoplay-policy=no-user-gesture-required";
 
 /// Audio stream quality preference configured by Sonora.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -142,11 +139,18 @@ pub enum YtmCommand {
     AudioConfig(YtmAudioConfig),
 }
 
-pub fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let profile_dir = app.path().app_data_dir()?.join("ytm-profile");
+/// Creates the hidden YouTube Music window. With `shared_profile` it runs on
+/// the interface's WebView2 engine (see shared_profile.rs); otherwise on its
+/// old profile of its own.
+pub fn create_window<R: Runtime>(app: &AppHandle<R>, shared_profile: bool) -> tauri::Result<()> {
     let home: Url = YTM_HOME.parse().expect("YTM_HOME is a valid URL");
 
     let builder = WebviewWindowBuilder::new(app, YTM_LABEL, WebviewUrl::External(home));
+    let builder = if shared_profile {
+        builder
+    } else {
+        builder.data_directory(app.path().app_data_dir()?.join(LEGACY_PROFILE))
+    };
     #[cfg(windows)]
     let builder = builder.initialization_script(AD_FILTER_SCRIPT);
     let window = builder
@@ -155,7 +159,6 @@ pub fn create_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .center()
         .visible(false)
         .skip_taskbar(true)
-        .data_directory(profile_dir)
         .additional_browser_args(BROWSER_ARGS)
         .initialization_script(BRIDGE_SCRIPT)
         .on_navigation(|url| {
@@ -335,8 +338,25 @@ pub fn ytm_set_signin_visible<R: Runtime>(app: AppHandle<R>, visible: bool) -> R
     result.map_err(|e| e.to_string())
 }
 
-/// Signs out by wiping the YouTube Music window's own browser profile (it is
-/// separate from Sonora's interface) and reloading YouTube Music.
+/// Clears YouTube Music's (or Google's) own site storage in the page, then
+/// loads YouTube Music again. Unanswered deletes finish once the page unloads.
+const SIGN_OUT_SCRIPT: &str = r#"(async () => {
+  try {
+    localStorage.clear();
+    sessionStorage.clear();
+    const databases = (await indexedDB.databases?.()) ?? [];
+    await Promise.all(databases.map((db) => new Promise((done) => {
+      const request = indexedDB.deleteDatabase(db.name);
+      request.onsuccess = request.onerror = request.onblocked = done;
+    })));
+  } catch {}
+  location.replace("https://music.youtube.com/");
+})();"#;
+
+/// Signs out of YouTube Music. The page shares its browser profile with
+/// Sonora's interface, so wiping the profile would erase the library, likes
+/// and settings too. Instead this deletes every cookie (that is the sign-in;
+/// the interface keeps nothing in cookies) and YouTube Music's own storage.
 #[tauri::command]
 pub fn ytm_sign_out<R: Runtime>(
     app: AppHandle<R>,
@@ -345,14 +365,40 @@ pub fn ytm_sign_out<R: Runtime>(
     let window = app
         .get_webview_window(YTM_LABEL)
         .ok_or("YouTube Music window is not available")?;
-    window
-        .clear_all_browsing_data()
-        .map_err(|e| e.to_string())?;
+    delete_all_cookies(&window)?;
     account.0.store(false, Ordering::SeqCst);
-    let home: Url = YTM_HOME.parse().expect("YTM_HOME is a valid URL");
-    window.navigate(home).map_err(|e| e.to_string())?;
+    // Runs after the cookies are gone: both go through the same webview queue
+    if window.eval(SIGN_OUT_SCRIPT).is_err() {
+        let home: Url = YTM_HOME.parse().expect("YTM_HOME is a valid URL");
+        window.navigate(home).map_err(|e| e.to_string())?;
+    }
     log::info!("signed out of YouTube Music");
     Ok(())
+}
+
+#[cfg(windows)]
+fn delete_all_cookies<R: Runtime>(window: &tauri::WebviewWindow<R>) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2;
+    use windows::core::Interface;
+
+    window
+        .with_webview(|platform| unsafe {
+            let deleted = platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|webview| webview.cast::<ICoreWebView2_2>())
+                .and_then(|webview| webview.CookieManager())
+                .and_then(|cookies| cookies.DeleteAllCookies());
+            if let Err(error) = deleted {
+                log::error!("could not delete YouTube Music's cookies: {error}");
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn delete_all_cookies<R: Runtime>(_window: &tauri::WebviewWindow<R>) -> Result<(), String> {
+    Err("signing out is only supported on Windows".into())
 }
 
 /// Track rating actions accepted by YouTube Music's like endpoint.

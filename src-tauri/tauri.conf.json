@@ -14,6 +14,8 @@
       {
         "title": "Sonora",
         "label": "main",
+        "create": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required",
         "width": 1180,
         "height": 780,
         "minWidth": 940,
