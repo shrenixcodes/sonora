@@ -55,6 +55,12 @@ export class LyricsService {
       return lyricsCache.get(cacheKey) || null;
     }
 
+    // Only LRCLIB saying it has nothing is remembered. A timeout, a dropped
+    // connection or a server error says nothing about the song, so the next
+    // play asks again.
+    let exactAnswered = false;
+    let searchAnswered = false;
+
     try {
       // 1. Try exact match from LRCLIB
       const params = new URLSearchParams({
@@ -79,6 +85,7 @@ export class LyricsService {
         exactTimeout.cleanup();
       }
 
+      exactAnswered = res.ok || res.status === 404;
       if (res.ok) {
         const data = await res.json();
         const parsed = parseLrclibEntry(data, track.id);
@@ -104,6 +111,7 @@ export class LyricsService {
 
       if (searchRes.ok) {
         const results = await searchRes.json();
+        searchAnswered = true;
         if (Array.isArray(results) && results.length > 0) {
           const parsed = parseLrclibEntry(results[0], track.id);
           if (parsed) {
@@ -116,7 +124,7 @@ export class LyricsService {
       console.warn("[LyricsService] Failed to load lyrics:", err);
     }
 
-    lyricsCache.set(cacheKey, null);
+    if (exactAnswered && searchAnswered) lyricsCache.set(cacheKey, null);
     return null;
   }
 }
