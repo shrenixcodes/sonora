@@ -19,6 +19,13 @@ All notable changes to Sonora are documented in this file.
 - A song only counts as loaded once YouTube Music reports its video ID, so another version with the same title, or a stale report about the previous song, no longer passes for it.
 - A like that cannot be saved leaves the heart unchanged instead of showing a like that is gone after a restart.
 - Queues longer than 500 songs are saved as the 500 around the current song, keeping their play order, so they reopen where you were instead of at the first song.
+- Songs no longer play silently after a song ends: any play, skip, seek or autoplay hand-over restores sound, and an ad ending no longer mutes the song after it.
+- Songs liked on YouTube Music show a filled heart everywhere, not just on the Library page: the player bar, search, artist and playlist pages included.
+- A like or unlike YouTube Music turns down is undone in Sonora too, with a "Couldn't reach YouTube Music" notice above the heart, so the two never disagree.
+- A failed or slow lyrics lookup is tried again on the next play instead of hiding the song's lyrics until restart.
+- Synced lyric lines with a single fractional digit, like `[01:02.5]`, are no longer dropped.
+- Instrumental breaks in synced lyrics show three dots that fill one after another until the next line, instead of a static note.
+- A lyrics timing nudge (`−0.5` / `+0.5` s) sits beside the Now Playing quality label for lyrics that run early or late, and is remembered per song.
 
 ### Security
 - The updater only installs `.exe` assets from Sonora's own GitHub releases, checks every download redirect against GitHub's release storage hosts, and refuses to run an installer whose SHA-256 does not match the digest GitHub lists for it. Releases without a digest open the release page instead.
