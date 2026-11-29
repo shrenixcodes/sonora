@@ -11,6 +11,7 @@ import { audioDevices, formatDeviceKind, iconNameForDevice, transportBadgeText }
 import { openArtist } from "@/lib/navigation";
 import { playerEngine } from "@/lib/playback/engine";
 import { storage } from "@/lib/storage";
+import { likes } from "@/lib/likes";
 import { router } from "@/lib/router";
 import { shouldReduceMotion } from "@/lib/visuals/motion";
 import { queuePanel } from "@/components/queue-panel";
@@ -472,7 +473,7 @@ class PlayerBar {
   private handleToggleLike(): void {
     const track = playerEngine.currentTrack;
     if (!track) return;
-    storage.toggleLike(track);
+    likes.toggle(track);
   }
 
   private updateLikeButton(isLiked: boolean): void {
@@ -553,7 +554,7 @@ class PlayerBar {
       this.elements.artwork.appendChild(img);
 
       // Check liked state
-      this.updateLikeButton(storage.isLiked(track.id));
+      this.updateLikeButton(likes.isLiked(track.id));
     } else {
       this.updateTitleControl("Nothing playing", resetMarquee);
       this.updateArtistControl(null, playerEngine.currentState, "Select a song to start listening", resetMarquee);
@@ -633,10 +634,9 @@ class PlayerBar {
       this.showQueueEndHint(autoplay ? "Pick a song to start" : "Autoplay is off");
     });
 
-    storage.on("likeChange", ({ trackId, isLiked }) => {
-      if (playerEngine.currentTrack?.id === trackId) {
-        this.updateLikeButton(isLiked);
-      }
+    likes.on("change", (changes) => {
+      const current = changes.find((change) => change.trackId === playerEngine.currentTrack?.id);
+      if (current) this.updateLikeButton(current.isLiked);
     });
 
     playerEngine.on("timeUpdate", ({ currentTime, duration }) => {

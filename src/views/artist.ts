@@ -5,14 +5,14 @@
 import { el, formatTime } from "@/lib/dom";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, syncTrackRowLikeButtons } from "@/components/track-links";
+import { createTrackAlbumControl, syncTrackRowLikes } from "@/components/track-links";
+import { likes } from "@/lib/likes";
 import { renderShelves } from "@/components/shelves";
 import { icon } from "@/icons";
 import { openArtist, openCollection } from "@/lib/navigation";
 import { playerEngine } from "@/lib/playback/engine";
 import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
-import { storage } from "@/lib/storage";
 import { catalog, CatalogError, type ArtistPage } from "@/lib/ytm/catalog";
 import type { Track } from "@/types/music";
 
@@ -58,7 +58,7 @@ function createBackButton(): HTMLElement {
 }
 
 function createArtistTrackRow(track: Track, index: number, getQueue: () => Track[]): HTMLElement {
-  const liked = storage.isLiked(track.id);
+  const liked = likes.isLiked(track.id);
   const isPlaying = playerEngine.currentTrack?.id === track.id;
   const play = () => void playerEngine.playTrack(track, getQueue());
 
@@ -104,7 +104,7 @@ function createArtistTrackRow(track: Track, index: number, getQueue: () => Track
         attrs: { type: "button", "aria-label": liked ? `Unlike ${track.title}` : `Like ${track.title}`, "aria-pressed": String(liked) },
         onClick: (e) => {
           e.stopPropagation();
-          storage.toggleLike(track);
+          likes.toggle(track);
         },
       }),
       el("span", {
@@ -141,9 +141,7 @@ export function renderArtist(container: HTMLElement): void {
   };
   cleanupFns.push(playerEngine.on("trackChange", markPlaying));
   cleanupFns.push(
-    storage.on("likeChange", ({ trackId, isLiked }) => {
-      syncTrackRowLikeButtons(content, trackId, isLiked);
-    }),
+    likes.on("change", (changes) => syncTrackRowLikes(content, changes)),
   );
   const stopNav = router.onNavigate((path) => {
     if (path === activeHash) return;

@@ -8,6 +8,8 @@ import { renderArtist } from "../src/views/artist";
 import { renderCollection } from "../src/views/collection";
 import { renderLibrary } from "../src/views/library";
 import { renderSearch } from "../src/views/search";
+import { createPlayer } from "../src/components/player";
+import { likes } from "../src/lib/likes";
 import { searchQuery } from "../src/lib/search-query";
 import type { Track } from "../src/types/music";
 
@@ -170,6 +172,55 @@ describe("Playback startup state, shuffle randomization, and account likes", () 
     expect(storage.isLiked("t1")).toBe(false);
     expect(host.querySelectorAll(".track-row")).toHaveLength(1);
     expect(host.querySelector('.track-row[data-track-id="t2"]')).not.toBeNull();
+  });
+
+  it("shows songs liked on YouTube Music as liked in search, artist, playlist pages and the player bar", async () => {
+    vi.spyOn(ytmClient, "catalogAvailable").mockReturnValue(true);
+    vi.spyOn(catalog, "getLikedSongs").mockResolvedValue([tracks[0]]);
+    account.update(true);
+    await vi.waitFor(() => expect(likes.isLiked("t1")).toBe(true));
+    expect(storage.isLiked("t1")).toBe(false);
+
+    const heart = (host: ParentNode, id: string) =>
+      host.querySelector<HTMLButtonElement>(`.track-row[data-track-id="${id}"] .track-row__like-btn`);
+
+    vi.spyOn(catalog, "search").mockResolvedValue({ filter: "songs", tracks: [tracks[0], tracks[1]] });
+    searchQuery.set("track");
+    const searchHost = document.createElement("div");
+    document.body.appendChild(searchHost);
+    window.location.hash = "#/search";
+    renderSearch(searchHost);
+    await vi.waitFor(() => expect(heart(searchHost, "t1")).not.toBeNull());
+    expect(heart(searchHost, "t1")!.getAttribute("aria-pressed")).toBe("true");
+    expect(heart(searchHost, "t2")!.getAttribute("aria-pressed")).toBe("false");
+    searchQuery.set("");
+
+    vi.spyOn(catalog, "getArtist").mockResolvedValue({ id: "UC_ART", name: "Artist A", artworkUrl: "", topSongs: tracks, shelves: [] });
+    const artistHost = document.createElement("div");
+    document.body.appendChild(artistHost);
+    window.location.hash = "#/artist?id=UC_ART&name=Artist%20A";
+    renderArtist(artistHost);
+    await vi.waitFor(() => expect(heart(artistHost, "t1")).not.toBeNull());
+    expect(heart(artistHost, "t1")!.getAttribute("aria-pressed")).toBe("true");
+
+    vi.spyOn(catalog, "getPlaylistTracks").mockResolvedValue(tracks);
+    const playlistHost = document.createElement("div");
+    document.body.appendChild(playlistHost);
+    window.location.hash = "#/playlist?source=ytm&id=PL_YTM&kind=playlist&title=Cloud";
+    renderCollection(playlistHost);
+    await vi.waitFor(() => expect(heart(playlistHost, "t1")).not.toBeNull());
+    expect(heart(playlistHost, "t1")!.getAttribute("aria-pressed")).toBe("true");
+
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const bar = createPlayer();
+    document.body.appendChild(bar);
+    playerEngine.emit("trackChange", tracks[0]);
+    expect(bar.querySelector(".player__like-btn")?.getAttribute("aria-pressed")).toBe("true");
+
+    // Signing out forgets the account's likes everywhere.
+    account.update(false);
+    expect(likes.isLiked("t1")).toBe(false);
+    expect(heart(playlistHost, "t1")!.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("keeps track-row heart buttons synced when like state changes from elsewhere", async () => {
