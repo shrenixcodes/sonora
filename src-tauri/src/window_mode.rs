@@ -299,7 +299,9 @@ pub fn settle_restored_window<R: Runtime>(app: AppHandle<R>) -> Result<Option<Pl
 #[cfg(windows)]
 fn at_restore_size<R: Runtime>(window: &WebviewWindow<R>) -> bool {
     use windows::Win32::Foundation::RECT;
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, GetWindowRect, WINDOWPLACEMENT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowPlacement, GetWindowRect, WINDOWPLACEMENT,
+    };
 
     let Ok(hwnd) = window.hwnd() else {
         return false;
@@ -659,7 +661,10 @@ mod tests {
             PhysicalPosition::new(1920 + 690, 306)
         );
         // Larger than the work area: pinned to its top-left corner.
-        assert_eq!(centered_in(PhysicalSize::new(4000, 2000), area), area.position);
+        assert_eq!(
+            centered_in(PhysicalSize::new(4000, 2000), area),
+            area.position
+        );
     }
 
     #[test]

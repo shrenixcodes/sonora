@@ -6,7 +6,12 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.9.4] – 2026-11-30
+
 ### Playback and interface
+- Bringing Sonora back from the taskbar no longer moves the floating window to the top-left corner at a new size; only a real snap (Win+Left, Win+Right, Snap Layouts) places it.
 - Updates no longer install by themselves at launch, which closed Sonora mid-song: a notice offers "Update now" or "Later", and says so if an install you started fails. **Settings → About Sonora → Install Updates Automatically** (off by default) brings back installing at launch.
 - Long intros in synced lyrics show filling dots until the first line, like other instrumental breaks.
 - Liked Music and long playlists load past the old limit of about 2,000 songs. If YouTube Music stops answering partway, the songs that arrived are kept and the Library says some are missing; hearts keep the likes they already knew, and a partly loaded playlist is fetched again next time.
