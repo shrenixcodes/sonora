@@ -462,7 +462,10 @@ class PlayerBar {
       onInput: (ratio) => {
         currentTime.textContent = formatTime(ratio * duration());
       },
-      onCommit: (ratio) => playerEngine.seekTo(ratio * duration()),
+      onCommit: (ratio) => {
+        // Without a known length there is nowhere to seek to.
+        if (duration() > 0) playerEngine.seekTo(ratio * duration());
+      },
       step: () => (duration() > 0 ? SEEK_STEP_SECONDS / duration() : 0),
       valueText: (ratio) => `${formatTime(ratio * duration())} of ${formatTime(duration())}`,
     });
@@ -580,6 +583,7 @@ class PlayerBar {
       const isPlaying = state.status === "playing";
       this.elements.playBtn.innerHTML = icon(isPlaying ? "pause" : "play");
       this.elements.playBtn.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
+      this.elements.playBtn.setAttribute("title", isPlaying ? "Pause" : "Play");
 
       // Status line: ads, loading and errors replace the artist until they clear
       const track = state.currentTrack;
@@ -597,6 +601,8 @@ class PlayerBar {
       for (const btn of [this.elements.skipBackBtn, this.elements.skipFwdBtn]) {
         btn.toggleAttribute("disabled", state.isAd);
       }
+      // The engine ignores seeks during an ad; a live bar showed the dragged spot anyway.
+      this.progressSlider?.setEnabled(!state.isAd && Boolean(track));
 
       // Shuffle & Repeat state
       this.elements.shuffleBtn.classList.toggle("player__btn--active", state.shuffle);
@@ -669,6 +675,10 @@ class PlayerBar {
       if (duration > 0) {
         this.elements.duration.textContent = formatTime(duration);
         this.progressSlider?.setValue(currentTime / duration);
+      } else {
+        // A song whose length is not known yet: start the bar empty rather than
+        // leaving it where the previous song was.
+        this.progressSlider?.setValue(0);
       }
     });
   }

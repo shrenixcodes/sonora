@@ -25,6 +25,8 @@ export interface SliderOptions {
 export interface Slider {
   /** Shows a value that changed elsewhere; ignored while the user is dragging. */
   setValue(ratio: number): void;
+  /** A disabled bar ignores pointer, wheel and keys (for example, a seek bar during an ad). */
+  setEnabled(enabled: boolean): void;
   readonly dragging: boolean;
 }
 
@@ -33,6 +35,7 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
 export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
   let value = 0;
   let dragging = false;
+  let enabled = true;
 
   bar.setAttribute("role", "slider");
   bar.setAttribute("tabindex", "0");
@@ -53,13 +56,16 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
   };
 
   const nudge = (by: number) => {
+    // A zero step (a seek bar for a song of unknown length) must not commit the
+    // current value: that seeked the song back to its start.
+    if (!enabled || by === 0) return;
     show(value + by);
     options.onInput(value);
     options.onCommit(value);
   };
 
   bar.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !enabled) return;
     e.preventDefault();
     // Focused from script, the browser may treat it as keyboard focus and ring it.
     bar.classList.add("is-pointer-focus");
@@ -86,10 +92,14 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
   };
   bar.addEventListener("pointerup", endDrag);
   bar.addEventListener("pointercancel", endDrag);
+  // Capture can end without a pointerup (the window loses focus or is minimized
+  // mid-drag). Left dragging, the bar ignored every update and froze.
+  bar.addEventListener("lostpointercapture", endDrag);
 
   bar.addEventListener(
     "wheel",
     (e) => {
+      if (!enabled) return;
       const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? -e.deltaY : e.deltaX;
       if (delta === 0) return;
       e.preventDefault();
@@ -113,7 +123,7 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
       Home: -1,
       End: 1,
     };
-    if (!(e.key in moves)) return;
+    if (!(e.key in moves) || !enabled) return;
     e.preventDefault();
     e.stopPropagation(); // keep the global arrow-key shortcuts out of it
     nudge(moves[e.key]);
@@ -122,6 +132,17 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
   return {
     setValue(ratio: number) {
       if (!dragging) show(ratio);
+    },
+    setEnabled(next: boolean) {
+      if (next === enabled) return;
+      enabled = next;
+      bar.classList.toggle("is-disabled", !next);
+      if (next) bar.removeAttribute("aria-disabled");
+      else bar.setAttribute("aria-disabled", "true");
+      if (!next && dragging) {
+        dragging = false;
+        bar.classList.remove("is-dragging");
+      }
     },
     get dragging() {
       return dragging;
