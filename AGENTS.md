@@ -6,6 +6,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks. The rules below pr
 
 1. **Only the song Sonora chose is ever heard.** The hidden YouTube Music page runs its own autoplay and crossfade, and both start songs Sonora did not pick. `src-tauri/src/ytm_bridge.js` keeps those silent ("Only Sonora decides what is heard") until Sonora loads its own song or adopts the page's song (`adopt`). When this broke, users heard a second of a random song between tracks (reported twice).
    - Set `video.muted` only inside `enforceSilence()`. Sonora mutes by sending volume 0, never through `muted`.
+   - The page starts its own song in three ways, and each is guarded: on the same `<video>` (media events), in a brand-new `<video>` it calls `play()` on before inserting it (the `play()` hook and `strayMedia`), and inside the same stream with no media event at all (the player's `onVideoDataChange`/`onStateChange`). Timers in the hidden page are throttled to about a second, so never rely on one to catch a song change.
    - Every command that picks a song (`load`, `next`, `previous`, `adopt`) must update the allowed song in the bridge.
    - When the engine accepts a song the page started (`adoptTrack` in `src/lib/playback/engine.ts`), it must send `adopt`.
    - Tests: `tests/ytm-bridge.test.ts` ("only the song Sonora chose is ever heard") and `tests/engine.test.ts` ("tells the page it may play a song it adopts").
@@ -13,4 +14,4 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks. The rules below pr
 
 ## Before you open a pull request
 
-Run every check in CONTRIBUTING.md. `pnpm test` and `cargo test` must pass without changing existing assertions. If you change playback, say in the pull request how you listened for the gap between two songs (one ending naturally, one skipped).
+Run every check in CONTRIBUTING.md. `pnpm test` and `cargo test` must pass without changing existing assertions. The bridge tests run against a simulated page, and twice a fix that passed them still leaked in the app, so if you change playback, say in the pull request how you listened for the gap between two songs in the built app (one ending naturally, one skipped), several times each.

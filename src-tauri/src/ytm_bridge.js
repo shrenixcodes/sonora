@@ -474,11 +474,24 @@
 
   const shouldBeSilent = () => holdingAfterEnd || onForeignSong();
 
-  /** Applies the invariant to the element; the only place `muted` is changed. */
+  /**
+   * Media elements the page started that the bridge has not attached to yet.
+   * YouTube Music sometimes moves on to its own next song in a brand-new
+   * <video> element; until the bridge attaches to it, nothing else guards it.
+   */
+  const strayMedia = new Set();
+
+  /** Applies the invariant to every media element; the only place `muted` is changed. */
   const enforceSilence = () => {
-    if (!video) return;
-    const silent = shouldBeSilent();
-    if (video.muted !== silent) video.muted = silent;
+    const apply = (element, silent) => {
+      if (element.muted !== silent) element.muted = silent;
+    };
+    if (video) apply(video, shouldBeSilent());
+    for (const element of strayMedia) {
+      if (element === video || (!element.isConnected && element.paused)) strayMedia.delete(element);
+      // Sonora's song only ever plays in the element the bridge is attached to.
+      else apply(element, true);
+    }
   };
 
   const getTrackAudioMeta = (videoId) => {
@@ -941,17 +954,88 @@
     });
     applyPlayerQuality();
     syncAudioGraph();
+    // Decide now whether this element may be heard, not at its next event.
+    enforceSilence();
     send("ready");
   };
 
+  // YouTube Music can also move on to its own next song inside the same
+  // stream, with no media event at all. Its player announces the switch the
+  // moment it happens; timers in this hidden page are throttled to around a
+  // second, so waiting for one let the song be heard (see "Only Sonora decides").
+  const watchedPlayers = new WeakSet();
+  const watchPlayer = () => {
+    const p = player();
+    if (!p || watchedPlayers.has(p) || typeof p.addEventListener !== "function") return;
+    watchedPlayers.add(p);
+    for (const type of ["onVideoDataChange", "onStateChange"]) {
+      try {
+        p.addEventListener(type, () => enforceSilence());
+      } catch {}
+    }
+  };
+
   // The app keeps looking for the <video> element to handle creation or replacement.
-  setInterval(() => {
+  const findVideo = () => {
+    watchPlayer();
     if (video && video.isConnected) return;
     const element = document.querySelector("video");
     if (element && element !== video) {
       attach(element);
     }
-  }, VIDEO_LOOKUP_INTERVAL_MS);
+  };
+  setInterval(findVideo, VIDEO_LOOKUP_INTERVAL_MS);
+
+  // A media element the page starts that is not the attached one is held
+  // silent at once, then attached as soon as it replaces the old one. Waiting
+  // for the lookup interval let up to half a second of YouTube Music's own
+  // pick be heard (see "Only Sonora decides").
+  const watchedMedia = new WeakSet();
+  const settleMedia = () => {
+    findVideo();
+    enforceSilence();
+  };
+  const noteStrayMedia = (element) => {
+    if (!(element instanceof HTMLMediaElement) || element === video || strayMedia.has(element)) return;
+    strayMedia.add(element);
+    if (!watchedMedia.has(element)) {
+      watchedMedia.add(element);
+      for (const type of ["loadstart", "play", "playing", "timeupdate", "volumechange"]) {
+        element.addEventListener(type, settleMedia);
+      }
+    }
+    settleMedia();
+  };
+  // YouTube Music calls play() on a new element before it is in the page, so
+  // play() itself is watched, along with media starting anywhere in the page.
+  // These hooks are installed once per page; a reloaded bridge only replaces
+  // the handler they call.
+  const MEDIA_HOOK = Symbol.for("sonora.strayMediaHook");
+  if (!window[MEDIA_HOOK]) {
+    const hook = { handle: null };
+    window[MEDIA_HOOK] = hook;
+    const notify = (element) => {
+      try {
+        if (hook.handle) hook.handle(element);
+      } catch {}
+    };
+    const mediaPrototype = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+    if (mediaPrototype && typeof mediaPrototype.play === "function") {
+      const originalPlay = mediaPrototype.play;
+      mediaPrototype.play = function (...args) {
+        // After the real play(): only then is the element no longer paused, and
+        // a paused detached element counts as finished. Sound starts later, so
+        // muting here still comes first.
+        const started = originalPlay.apply(this, args);
+        notify(this);
+        return started;
+      };
+    }
+    for (const type of ["loadstart", "play"]) {
+      document.addEventListener(type, (event) => notify(event.target), true);
+    }
+  }
+  window[MEDIA_HOOK].handle = noteStrayMedia;
 
   // The <video> element may not exist until something plays, so the sign-in
   // state is reported on its own as soon as the page knows it. Without this,

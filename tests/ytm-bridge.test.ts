@@ -20,6 +20,32 @@ type BridgeWindow = Window & {
 
 const win = window as BridgeWindow;
 
+// A browser starts playback inside play(): `paused` is true before it and false
+// once it returns. jsdom plays nothing, so that is modelled here; the bridge's
+// guard for elements YouTube Music swaps in depends on it.
+const startedMedia = new WeakSet<HTMLMediaElement>();
+Object.defineProperty(HTMLMediaElement.prototype, "play", {
+  configurable: true,
+  writable: true,
+  value(this: HTMLMediaElement) {
+    startedMedia.add(this);
+    return Promise.resolve();
+  },
+});
+Object.defineProperty(HTMLMediaElement.prototype, "pause", {
+  configurable: true,
+  writable: true,
+  value(this: HTMLMediaElement) {
+    startedMedia.delete(this);
+  },
+});
+Object.defineProperty(HTMLMediaElement.prototype, "paused", {
+  configurable: true,
+  get(this: HTMLMediaElement) {
+    return !startedMedia.has(this);
+  },
+});
+
 function setupPage({ ad }: { ad: boolean }) {
   document.body.innerHTML = `<div id="movie_player" class="${ad ? "ad-showing" : ""}"><video></video></div>`;
   const video = document.querySelector("video")!;
@@ -282,6 +308,68 @@ describe("YouTube Music bridge script", () => {
 
       document.getElementById("movie_player")!.classList.add("ad-showing");
       video.dispatchEvent(new Event("playing"));
+      expect(video.muted).toBe(false);
+    });
+
+    // Recorded in the real app (0.9.14): at a song's end YouTube Music sometimes
+    // starts its own pick in a brand-new <video>, calling play() before the
+    // element is in the page, then removes the old one. The bridge only found
+    // the new element on its lookup interval, so ~200 ms of that song was heard.
+    it("keeps a new <video> YouTube Music swaps in silent from its first play()", () => {
+      const { video, bridge, current } = setupLivePage();
+      const player = document.getElementById("movie_player") as HTMLElement & Record<string, unknown>;
+      let id = current();
+      player.getVideoData = () => ({ video_id: id });
+
+      id = YTM_AUTOPLAY;
+      const swapped = document.createElement("video");
+      expect(swapped.paused).toBe(true);
+      void swapped.play(); // still detached, as YouTube Music does it
+      expect(swapped.muted).toBe(true);
+
+      video.remove();
+      player.appendChild(swapped);
+      swapped.muted = false; // the page's own mute state for its new song
+      for (const type of ["loadstart", "loadedmetadata", "play", "playing", "timeupdate"]) {
+        swapped.dispatchEvent(new Event(type));
+        expect(swapped.muted).toBe(true);
+      }
+
+      // Sonora picks its next song; it is heard from the new element.
+      id = SONORA_NEXT;
+      bridge.exec("load" as never, SONORA_NEXT as never);
+      expect(swapped.muted).toBe(false);
+      swapped.dispatchEvent(new Event("timeupdate"));
+      expect(swapped.muted).toBe(false);
+    });
+
+    // Also recorded in the real app: YouTube Music sometimes plays its own pick
+    // on in the same stream, firing no media event. Only its player says so,
+    // and the hidden page's timers are too throttled to notice in time.
+    it("silences YouTube Music's pick the moment its player switches songs, without a media event", () => {
+      const { video, bridge } = setupLivePage();
+      const player = document.getElementById("movie_player") as HTMLElement & Record<string, unknown>;
+      let id: string = SONORA_SONG;
+      player.getVideoData = () => ({ video_id: id });
+      vi.advanceTimersByTime(600);
+
+      id = YTM_AUTOPLAY;
+      player.dispatchEvent(new Event("onVideoDataChange"));
+      expect(video.muted).toBe(true);
+
+      id = SONORA_NEXT;
+      bridge.exec("load" as never, SONORA_NEXT as never);
+      expect(video.muted).toBe(false);
+    });
+
+    it("never lets a second element play over the attached one", () => {
+      const { video } = setupLivePage();
+      const extra = document.createElement("video");
+      document.getElementById("movie_player")!.appendChild(extra);
+      void extra.play();
+      expect(extra.muted).toBe(true);
+      // Sonora's own song keeps playing with sound in the attached element.
+      video.dispatchEvent(new Event("timeupdate"));
       expect(video.muted).toBe(false);
     });
 
