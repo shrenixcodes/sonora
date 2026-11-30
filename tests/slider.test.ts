@@ -77,4 +77,43 @@ describe("attachSlider", () => {
 
     expect(onCommit.mock.calls.map(([v]) => Number(v.toFixed(2)))).toEqual([0.6, 0.5, 0.4, 1]);
   });
+  it("ends a drag when it loses the pointer without a pointerup, so it does not freeze", () => {
+    const { bar, slider, onCommit } = setup();
+    bar.dispatchEvent(pointer("pointerdown", 150));
+    // The window lost focus mid-drag: no pointerup ever arrives.
+    bar.dispatchEvent(pointer("lostpointercapture", 150));
+    expect(slider.dragging).toBe(false);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    slider.setValue(0.9);
+    expect(bar.style.getPropertyValue("--value")).toBe("0.9");
+  });
+
+  it("does nothing for a wheel notch or key when the step is zero", () => {
+    const { bar, onInput, onCommit } = setup(0);
+    bar.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, cancelable: true }));
+    bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    expect(onInput).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("ignores pointer, wheel and keys while disabled, and says so", () => {
+    const { bar, slider, onInput, onCommit } = setup();
+    slider.setEnabled(false);
+    expect(bar.getAttribute("aria-disabled")).toBe("true");
+    bar.dispatchEvent(pointer("pointerdown", 150));
+    bar.dispatchEvent(pointer("pointerup", 150));
+    bar.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, cancelable: true }));
+    bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    expect(slider.dragging).toBe(false);
+    expect(onInput).not.toHaveBeenCalled();
+    expect(onCommit).not.toHaveBeenCalled();
+    // Outside updates still show.
+    slider.setValue(0.4);
+    expect(bar.style.getPropertyValue("--value")).toBe("0.4");
+
+    slider.setEnabled(true);
+    expect(bar.hasAttribute("aria-disabled")).toBe(false);
+    bar.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", cancelable: true }));
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
 });

@@ -376,6 +376,22 @@
   outline-offset: 2px;
 }
 
+/* A disabled bar (seeking during an ad) shows its value but offers no handle. */
+.player__progress-bar.is-disabled,
+.player__volume-slider.is-disabled {
+  cursor: default;
+}
+
+.player__progress-bar.is-disabled::after,
+.player__volume-slider.is-disabled::after {
+  transform: translate(-50%, -50%) scale(0);
+}
+
+.player__progress-bar.is-disabled .player__progress-fill,
+.player__volume-slider.is-disabled .player__volume-fill {
+  background: var(--color-text);
+}
+
 /* ── Volume + extras (right) ─────────────────────────────── */
 
 .player__right {
