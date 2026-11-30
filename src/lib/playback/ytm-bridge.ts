@@ -45,6 +45,8 @@ export type YtmCommand =
   | { action: "seek"; value: number }
   | { action: "volume"; value: number }
   | { action: "load"; value: string }
+  /** Lets the page's current song be heard; see "Only Sonora decides" in ytm_bridge.js. */
+  | { action: "adopt"; value: string }
   | { action: "audioConfig"; value: YtmAudioConfig };
 
 export const ytmBridge = {

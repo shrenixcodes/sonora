@@ -71,13 +71,35 @@
   let lastSonoraVolume = 1.0;
   const trackAudioMeta = new Map();
   const trackQualityOverride = new Map();
-  /**
-   * Commands that mean Sonora has decided what plays next. The "ended" handler
-   * mutes the element until one arrives; each of them unmutes it, whether it
-   * loads Sonora's next track, hands over to YouTube Music's autoplay, or
-   * replays the song that just finished.
+  /*
+   * ── Only Sonora decides what is heard ─────────────────────────────────────
+   * INVARIANT (regression-tested in tests/ytm-bridge.test.ts, "only the song
+   * Sonora chose is ever heard"): this hidden page never makes a sound for a
+   * song Sonora did not choose.
+   *
+   * YouTube Music runs its own autoplay. When a song ends, or earlier when it
+   * crossfades, the page starts a song of its own, and loading that song
+   * resets the element's mute and resumes playback. Before this guard, that
+   * was heard as a second or two of a random song before Sonora's next one
+   * (reported twice, fixed twice by muting on "ended" alone).
+   *
+   * The element's `muted` flag therefore belongs to this guard alone: Sonora
+   * mutes by sending volume 0, never through `muted`, and enforceSilence()
+   * re-applies the rule on every media event, so nothing the page does can
+   * turn the sound back on. Do not set `video.muted` anywhere else.
+   *
+   *  - allowedVideoId: the song Sonora loaded, or accepted from the page.
+   *  - handoverFrom:   Sonora asked the page to pick (next/previous, or a
+   *                    load the page may redirect): the first song that is not
+   *                    this one becomes allowed. Undefined when no handover.
+   *  - holdingAfterEnd: a song ended and Sonora has not answered yet; nothing
+   *                    may sound until it does.
    */
-  const UNMUTING_ACTIONS = new Set(["play", "toggle", "load", "next", "previous", "seek"]);
+  let allowedVideoId = null;
+  let handoverFrom = undefined;
+  let holdingAfterEnd = false;
+  /** Commands that mean Sonora has decided what plays next, ending a hold. */
+  const DECIDING_ACTIONS = new Set(["play", "toggle", "load", "next", "previous", "seek", "adopt"]);
 
   const normalizeAudioConfig = (raw) => {
     const src = raw && typeof raw === "object" ? raw : {};
@@ -429,6 +451,34 @@
       }
     }
     return id || lastLoadedVideoId;
+  };
+
+  /** Whether the page is on a song Sonora did not choose (see the invariant above). */
+  const onForeignSong = () => {
+    if (isAdPlaying()) return false;
+    const id = currentVideoId();
+    if (!id) return false;
+    // The page's first song (before Sonora loads anything) is the session it restored.
+    if (allowedVideoId === null) allowedVideoId = id;
+    if (id === allowedVideoId) {
+      handoverFrom = undefined;
+      return false;
+    }
+    if (handoverFrom !== undefined && id !== handoverFrom) {
+      allowedVideoId = id;
+      handoverFrom = undefined;
+      return false;
+    }
+    return true;
+  };
+
+  const shouldBeSilent = () => holdingAfterEnd || onForeignSong();
+
+  /** Applies the invariant to the element; the only place `muted` is changed. */
+  const enforceSilence = () => {
+    if (!video) return;
+    const silent = shouldBeSilent();
+    if (video.muted !== silent) video.muted = silent;
   };
 
   const getTrackAudioMeta = (videoId) => {
@@ -792,10 +842,16 @@
       });
     }
 
-    // Handled separately: silence the element immediately so YTM's autoplay
-    // cannot be heard during the IPC round-trip before Sonora picks the next
-    // track. Any command in UNMUTING_ACTIONS restores sound. An ad ending is
-    // left alone: Sonora sends nothing for it, so the song after it would
+    // Every way the page can start, switch or unmute a song re-applies the
+    // invariant first, before the song can be heard (see "Only Sonora decides").
+    for (const type of ["loadstart", "loadedmetadata", "play", "playing", "timeupdate", "volumechange"]) {
+      element.addEventListener(type, enforceSilence);
+    }
+
+    // Handled separately: hold the silence from the moment a song ends until
+    // Sonora picks what comes next, whatever YouTube Music's autoplay starts in
+    // the meantime. Any command in DECIDING_ACTIONS ends the hold. An ad ending
+    // is left alone: Sonora sends nothing for it, so the song after it would
     // play muted.
     element.addEventListener("ended", () => {
       clearStallTimer();
@@ -807,7 +863,8 @@
         return;
       }
       if (video && !isAdPlaying()) {
-        video.muted = true;
+        holdingAfterEnd = true;
+        enforceSilence();
         video.pause();
       }
       send("ended");
@@ -1020,11 +1077,20 @@
         return;
       }
       const p = player();
-      if (video && video.muted && UNMUTING_ACTIONS.has(action)) video.muted = false;
+      if (DECIDING_ACTIONS.has(action)) holdingAfterEnd = false;
+      // Resuming must never resume a song YouTube Music started on its own:
+      // bring back Sonora's song instead (see "Only Sonora decides").
+      const resumeChosenSong = () => {
+        if (onForeignSong() && allowedVideoId && p && typeof p.loadVideoById === "function") {
+          p.loadVideoById(allowedVideoId);
+          return true;
+        }
+        return false;
+      };
       switch (action) {
         case "play":
           syncAudioGraph();
-          if (video) video.play().catch(() => send("blocked"));
+          if (!resumeChosenSong() && video) video.play().catch(() => send("blocked"));
           break;
         case "pause":
           if (video) video.pause();
@@ -1033,7 +1099,7 @@
           if (video) {
             if (video.paused) {
               syncAudioGraph();
-              video.play().catch(() => send("blocked"));
+              if (!resumeChosenSong()) video.play().catch(() => send("blocked"));
             } else video.pause();
           }
           break;
@@ -1042,6 +1108,10 @@
           // whole YouTube Music app, which took seconds and dropped the audio.
           if (typeof value === "string") {
             lastLoadedVideoId = value;
+            // Only this song may sound. If the page swaps it for another id,
+            // Sonora's engine adopts that one with "adopt".
+            allowedVideoId = value;
+            handoverFrom = undefined;
             try {
               window.history.replaceState(null, "", "/watch?v=" + encodeURIComponent(value));
             } catch {}
@@ -1050,12 +1120,31 @@
           }
           break;
         case "next":
+          // Sonora hands the pick to YouTube Music's autoplay. If the page has
+          // already moved on to its pick (held silent since the song ended),
+          // that is the song: play it rather than skip past it.
+          if (onForeignSong()) {
+            allowedVideoId = currentVideoId();
+            handoverFrom = undefined;
+            if (video) video.play().catch(() => send("blocked"));
+            break;
+          }
+          handoverFrom = currentVideoId();
           if (p && typeof p.nextVideo === "function") p.nextVideo();
           else clickButton("ytmusic-player-bar .next-button");
           break;
         case "previous":
+          handoverFrom = currentVideoId();
           if (p && typeof p.previousVideo === "function") p.previousVideo();
           else clickButton("ytmusic-player-bar .previous-button");
+          break;
+        case "adopt":
+          // Sonora accepted the song the page is on (it swapped the id Sonora
+          // asked for, or autoplay picked it with Sonora's consent).
+          if (typeof value === "string") {
+            allowedVideoId = value;
+            handoverFrom = undefined;
+          }
           break;
         case "seek":
           if (video && typeof value === "number") video.currentTime = value;
@@ -1081,6 +1170,9 @@
           break;
         }
       }
+      // A command can end a hold or change the allowed song: apply it now
+      // rather than at the page's next media event.
+      enforceSilence();
     },
   });
 })();
