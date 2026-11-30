@@ -3684,7 +3684,7 @@ dependencies = [
 
 [[package]]
 name = "sonora"
-version = "0.9.5"
+version = "0.9.14"
 dependencies = [
  "adblock",
  "discord-rich-presence",

@@ -1,6 +1,6 @@
 [package]
 name = "sonora"
-version = "0.9.5"
+version = "0.9.14"
 description = "An immersive YouTube Music desktop client"
 authors = ["Shreyan Bag"]
 repository = "https://github.com/shrenixcodes/sonora"
