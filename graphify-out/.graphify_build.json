@@ -1,0 +1,10 @@
+{
+  "excludes": [
+    "src-tauri/filters/",
+    "src-tauri/icons/",
+    "public/fonts/",
+    "docs/images/",
+    "public/icon.png",
+    "public/*.svg"
+  ]
+}
