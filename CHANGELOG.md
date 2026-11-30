@@ -8,6 +8,20 @@ All notable changes to Sonora are documented in this file.
 
 ---
 
+## [0.9.14] – 2026-11-30
+
+### Playback and interface
+- Between two songs you no longer hear a moment of a different song first. YouTube Music's own autoplay and crossfade stay silent until Sonora has picked the next song, whether a song ends by itself or is skipped, and pressing play never resumes a song Sonora did not choose.
+- The seek bar is locked while an ad plays, starts empty for a song whose length is not known yet instead of keeping the last song's spot, and no longer jumps that song back to its start from the mouse wheel or arrow keys. A drag cut short by the window losing focus no longer leaves the bar frozen.
+- The play button's tooltip now says Play or Pause, matching what it does.
+- The Discord card no longer shows "Sonora" a second time under the artist for songs without an album.
+
+### Documentation and maintenance
+- `AGENTS.md` lists the playback rules that have broken before and the tests that guard them, for contributors and AI coding tools; `CLAUDE.md` points to it, and the pull request template asks playback changes to confirm both and describe how the gap between songs was checked.
+- The bundled ad filter lists are refreshed to 30 Nov 2026.
+
+---
+
 ## [0.9.5] – 2026-11-30
 
 ### Playback and interface
