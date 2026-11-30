@@ -19,7 +19,7 @@ Before making architectural or audio changes, review [the architecture overview]
 
 ## Changes and Checks
 
-Keep changes focused and preserve existing behavior. Include tests for meaningful new behavior or regressions. Never commit credentials, WebView profiles, personal account data, generated installers, or dependency directories.
+Keep changes focused and preserve existing behavior. Include tests for meaningful new behavior or regressions. [AGENTS.md](AGENTS.md) lists playback rules that have broken before and the tests that guard them. Those tests must keep passing unchanged, whether you write the code yourself or with an AI tool. Never commit credentials, WebView profiles, personal account data, generated installers, or dependency directories.
 
 ```powershell
 pnpm lint
