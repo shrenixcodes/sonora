@@ -8,6 +8,13 @@ All notable changes to Sonora are documented in this file.
 
 ---
 
+## [0.9.5] – 2026-11-30
+
+### Playback and interface
+- Restoring Sonora after Show Desktop or a taskbar minimize brings the floating window back right away, at its usual size and place, instead of showing nothing for several seconds and then reappearing shrunk in the top-left corner.
+
+---
+
 ## [0.9.4] – 2026-11-30
 
 ### Playback and interface
