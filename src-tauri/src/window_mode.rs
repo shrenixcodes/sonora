@@ -251,9 +251,13 @@ pub fn follow_cursor_to_monitor<R: Runtime>(
         target.position()
     );
     window.unmaximize().map_err(|e| e.to_string())?;
-    window
-        .set_position(area.position)
-        .map_err(|e| e.to_string())?;
+    // Centered, not in the corner: this also becomes the restore rectangle,
+    // and a corner one would read as a snap the next time it is restored.
+    let restored = window
+        .outer_size()
+        .map(|size| centered_in(size, area))
+        .unwrap_or(area.position);
+    window.set_position(restored).map_err(|e| e.to_string())?;
     window.maximize().map_err(|e| e.to_string())?;
 
     let scale = target.scale_factor();
@@ -279,11 +283,61 @@ pub fn settle_restored_window<R: Runtime>(app: AppHandle<R>) -> Result<Option<Pl
         let position = window.inner_position().ok()?;
         let size = window.inner_size().ok()?;
         let area = *monitor.work_area();
-        looks_snapped(position, size, area)
-            .then(|| placement_in(position, size, area, monitor.scale_factor()))
+        // A window back at its own restore size was restored, not snapped,
+        // even when that rectangle happens to touch two work-area edges.
+        let snapped = looks_snapped(position, size, area) && !at_restore_size(&window);
+        snapped.then(|| placement_in(position, size, area, monitor.scale_factor()))
     })();
     window.maximize().map_err(|e| e.to_string())?;
     Ok(snapped)
+}
+
+/// Whether the window currently has the size Windows restores it to. A snap
+/// changes the window's size but leaves its restore rectangle alone, so a
+/// window at its restore size was restored (Win+Down, a taskbar click that
+/// passes through the restored state) rather than snapped.
+#[cfg(windows)]
+fn at_restore_size<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, GetWindowRect, WINDOWPLACEMENT};
+
+    let Ok(hwnd) = window.hwnd() else {
+        return false;
+    };
+    let mut placement = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    let mut rect = RECT::default();
+    // Safety: both calls only write into the structs they are given.
+    if unsafe { GetWindowPlacement(hwnd, &mut placement) }.is_err()
+        || unsafe { GetWindowRect(hwnd, &mut rect) }.is_err()
+    {
+        return false;
+    }
+    let normal = placement.rcNormalPosition;
+    same_size(
+        (rect.right - rect.left, rect.bottom - rect.top),
+        (normal.right - normal.left, normal.bottom - normal.top),
+    )
+}
+
+#[cfg(not(windows))]
+fn at_restore_size<R: Runtime>(_window: &WebviewWindow<R>) -> bool {
+    false
+}
+
+/// Sizes in physical pixels that differ by no more than rounding.
+fn same_size(a: (i32, i32), b: (i32, i32)) -> bool {
+    (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 1
+}
+
+/// Where a window of `size` sits centered in a work area.
+fn centered_in(size: PhysicalSize<u32>, area: PhysicalRect<i32, u32>) -> PhysicalPosition<i32> {
+    PhysicalPosition::new(
+        area.position.x + (area.size.width as i32 - size.width as i32).max(0) / 2,
+        area.position.y + (area.size.height as i32 - size.height as i32).max(0) / 2,
+    )
 }
 
 /// Shows the main window once the frontend has painted, sliding in from the
@@ -588,6 +642,24 @@ mod tests {
             area
         ));
         assert!(!looks_snapped(area.position, area.size, area));
+    }
+
+    #[test]
+    fn treats_rounding_as_the_same_size() {
+        assert!(same_size((1475, 975), (1475, 975)));
+        assert!(same_size((1475, 975), (1476, 974)));
+        assert!(!same_size((960, 1020), (1475, 975)));
+    }
+
+    #[test]
+    fn centers_restored_windows_in_the_work_area() {
+        let area = work_area();
+        assert_eq!(
+            centered_in(PhysicalSize::new(1180, 780), area),
+            PhysicalPosition::new(1920 + 690, 306)
+        );
+        // Larger than the work area: pinned to its top-left corner.
+        assert_eq!(centered_in(PhysicalSize::new(4000, 2000), area), area.position);
     }
 
     #[test]
