@@ -1,5 +1,5 @@
 ﻿Filter list and engine notices
 
-EasyList is maintained by The EasyList authors (https://easylist.to/). The bundled list is licensed under CC BY-SA 3.0; see EASYLIST-LICENSE.txt. Source: https://github.com/easylist/easylist, commit 33b498e80d4801ef48dd47e4e928a677cb389a72.
+EasyList is maintained by The EasyList authors (https://easylist.to/). The bundled list is licensed under CC BY-SA 3.0; see EASYLIST-LICENSE.txt. Source: https://github.com/easylist/easylist, commit 6aabac1c74856ade2d0f864a503b1a9fef9461be.
 
-Brave's filter lists and adblock-rust engine are licensed under MPL 2.0; see BRAVE-LICENSE.txt. Sources: https://github.com/brave/adblock-lists (commit 0b815f1627b965c40b4a7a41c5bc4a13c8f19c69) and https://github.com/brave/adblock-rust (version 0.13.6).
+Brave's filter lists and adblock-rust engine are licensed under MPL 2.0; see BRAVE-LICENSE.txt. Sources: https://github.com/brave/adblock-lists (commit 7045e3346c189f4b314b82da19a8a6efffc322e1) and https://github.com/brave/adblock-rust (version 0.13.6).
