@@ -3,6 +3,7 @@ import {
   centeredFrame,
   clampFrame,
   collectRegions,
+  isTransientViewport,
   resizeFrame,
   setOptimisticMaximized,
   subscribeWindowMode,
@@ -79,6 +80,14 @@ describe("collectRegions", () => {
 
 describe("floating frame geometry", () => {
   const screen = { width: 1920, height: 1040 };
+
+  it("ignores the parked minimized rectangle but not real work areas", () => {
+    // Windows parks a minimized window as 160x28; 125% scaling makes it 128x22 CSS px
+    expect(isTransientViewport({ width: 128, height: 22 })).toBe(true);
+    expect(isTransientViewport({ width: 0, height: 0 })).toBe(true);
+    expect(isTransientViewport(screen)).toBe(false);
+    expect(isTransientViewport({ width: 1024, height: 552 })).toBe(false);
+  });
 
   it("centers the default floating window", () => {
     expect(centeredFrame(screen)).toEqual({ x: 370, y: 130, width: 1180, height: 780 });
