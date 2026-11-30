@@ -136,6 +136,9 @@ pub enum YtmCommand {
     Seek(f64),
     Volume(f64),
     Load(String),
+    /// Lets the page's current song be heard: Sonora accepted it (see the
+    /// "Only Sonora decides" invariant in ytm_bridge.js).
+    Adopt(String),
     AudioConfig(YtmAudioConfig),
 }
 
@@ -231,6 +234,14 @@ fn command_script(command: &YtmCommand) -> Option<String> {
         }
         return Some(format!(
             "window.__sonoraBridge ? window.__sonoraBridge.exec(\"load\", \"{id}\") \n             : location.assign(\"/watch?v={id}\");"
+        ));
+    }
+    if let YtmCommand::Adopt(id) = command {
+        if !is_valid_video_id(id) {
+            return None;
+        }
+        return Some(format!(
+            "window.__sonoraBridge && window.__sonoraBridge.exec(\"adopt\", \"{id}\");"
         ));
     }
     if let YtmCommand::AudioConfig(config) = command {
@@ -673,6 +684,10 @@ mod tests {
         // An id that could break out of the string never reaches the page.
         assert!(command_script(&YtmCommand::Load("a\");alert(1)//".into())).is_none());
         assert!(command_script(&YtmCommand::Load("short".into())).is_none());
+
+        let adopt = command_script(&YtmCommand::Adopt("dQw4w9WgXcQ".into())).unwrap();
+        assert!(adopt.contains("exec(\"adopt\", \"dQw4w9WgXcQ\")"));
+        assert!(command_script(&YtmCommand::Adopt("a\");alert(1)//".into())).is_none());
     }
 
     #[test]

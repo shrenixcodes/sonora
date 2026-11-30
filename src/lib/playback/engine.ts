@@ -518,6 +518,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     };
     this.queue.adopt(track);
     this.setCurrent(track);
+    // The page keeps a song Sonora did not choose silent until told otherwise.
+    this.send({ action: "adopt", value: track.id });
   }
 
   /* ── Internals ────────────────────────────────────────── */

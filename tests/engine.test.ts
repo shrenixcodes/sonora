@@ -702,4 +702,26 @@ describe("PlaybackEngine with the YouTube Music bridge", () => {
     );
     expect(engine.currentTrack?.duration).toBe(170);
   });
+
+  // The page keeps any song Sonora did not choose silent (ytm_bridge.js, "Only
+  // Sonora decides"); adopting one is how Sonora lets it be heard.
+  it("tells the page it may play a song it adopts", () => {
+    const { engine, sent } = setup();
+    engine.playTrack(list[0], [list[0]]);
+    engine.handleBridgeState(report({ reason: "track", videoId: "aaaaaaaaaaa", title: "Song aaaaaaaaaaa" }));
+    storage.saveSettings({ ...storage.getSettings(), autoPlayNext: true });
+
+    engine.handleBridgeState(report({ reason: "track", videoId: "zzzzzzzzzzz", title: "Autoplayed", duration: 170 }));
+    expect(sent).toContainEqual({ action: "adopt", value: "zzzzzzzzzzz" });
+  });
+
+  it("loads its own next song instead of adopting the page's pick when one is queued", () => {
+    const { engine, sent } = setup();
+    engine.playTrack(list[0], list);
+    engine.handleBridgeState(report({ reason: "track", videoId: "aaaaaaaaaaa", title: "Song aaaaaaaaaaa" }));
+
+    engine.handleBridgeState(report({ reason: "track", videoId: "zzzzzzzzzzz", title: "Autoplayed", duration: 170 }));
+    expect(sent).toContainEqual({ action: "load", value: "bbbbbbbbbbb" });
+    expect(sent).not.toContainEqual({ action: "adopt", value: "zzzzzzzzzzz" });
+  });
 });

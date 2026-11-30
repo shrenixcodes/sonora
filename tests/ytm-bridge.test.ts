@@ -169,6 +169,129 @@ describe("YouTube Music bridge script", () => {
     });
   });
 
+  /*
+   * Regression guard for the "audio leak": YouTube Music's own autoplay was
+   * heard for a moment between songs (reported twice). These tests drive the
+   * real bridge script against a page that behaves like YouTube Music when it
+   * leaks: it swaps in a song of its own, resets `muted` and plays.
+   * Do not weaken or delete them; if one fails, the leak is back.
+   */
+  describe("only the song Sonora chose is ever heard", () => {
+    const SONORA_SONG = "dQw4w9WgXcQ";
+    const SONORA_NEXT = "nextSonora1";
+    const YTM_AUTOPLAY = "ytmAutoPlay";
+
+    function setupLivePage() {
+      const { video } = setupPage({ ad: false });
+      let current = SONORA_SONG;
+      const player = document.getElementById("movie_player") as HTMLElement & Record<string, unknown>;
+      player.getVideoData = () => ({ video_id: current });
+      const start = (id: string) => {
+        current = id;
+        // What YouTube Music does when it starts a song: its own mute state, then play.
+        video.muted = false;
+        for (const type of ["loadstart", "volumechange", "loadedmetadata", "play", "playing"]) {
+          video.dispatchEvent(new Event(type));
+        }
+      };
+      player.loadVideoById = vi.fn((id: string) => start(id));
+      player.nextVideo = vi.fn(() => start(YTM_AUTOPLAY));
+      player.previousVideo = vi.fn(() => start("previousSng"));
+      const bridge = loadBridge();
+      bridge.exec("load" as never, SONORA_SONG as never);
+      return { video, player, bridge, autoplay: () => start(YTM_AUTOPLAY), current: () => current };
+    }
+
+    it("keeps YouTube Music's autoplay silent after a song ends, until Sonora loads its next song", () => {
+      const { video, bridge, autoplay } = setupLivePage();
+
+      video.dispatchEvent(new Event("ended"));
+      autoplay(); // the page starts its own pick before Sonora answers
+      expect(video.muted).toBe(true);
+      video.dispatchEvent(new Event("timeupdate"));
+      expect(video.muted).toBe(true);
+
+      // A pause or volume change from Sonora is not a decision.
+      bridge.exec("pause");
+      bridge.exec("volume", 0.8);
+      expect(video.muted).toBe(true);
+
+      bridge.exec("load" as never, SONORA_NEXT as never);
+      expect(video.muted).toBe(false);
+    });
+
+    it("keeps a crossfade into YouTube Music's own pick silent, even without an ended event", () => {
+      const { video, bridge, autoplay } = setupLivePage();
+
+      autoplay();
+      expect(video.muted).toBe(true);
+      // The page cannot turn the sound back on by itself.
+      video.muted = false;
+      video.dispatchEvent(new Event("volumechange"));
+      expect(video.muted).toBe(true);
+
+      bridge.exec("load" as never, SONORA_NEXT as never);
+      expect(video.muted).toBe(false);
+    });
+
+    it("plays the song with sound once Sonora adopts it", () => {
+      const { video, bridge, autoplay } = setupLivePage();
+
+      autoplay();
+      expect(video.muted).toBe(true);
+      bridge.exec("adopt" as never, YTM_AUTOPLAY as never);
+      expect(video.muted).toBe(false);
+      video.dispatchEvent(new Event("timeupdate"));
+      expect(video.muted).toBe(false);
+    });
+
+    it("hands over to YouTube Music's autoplay with sound when Sonora asks for it", () => {
+      const { video, player, bridge } = setupLivePage();
+
+      video.dispatchEvent(new Event("ended"));
+      bridge.exec("next");
+      expect(player.nextVideo).toHaveBeenCalledTimes(1);
+      expect(video.muted).toBe(false);
+    });
+
+    it("plays the page's held pick instead of skipping past it when Sonora hands over late", () => {
+      const { video, player, bridge, autoplay, current } = setupLivePage();
+
+      video.dispatchEvent(new Event("ended"));
+      autoplay();
+      bridge.exec("next");
+      expect(player.nextVideo).not.toHaveBeenCalled();
+      expect(current()).toBe(YTM_AUTOPLAY);
+      expect(video.muted).toBe(false);
+    });
+
+    it("never resumes a song YouTube Music started on its own", () => {
+      const { video, player, bridge, autoplay, current } = setupLivePage();
+
+      autoplay();
+      bridge.exec("play");
+      expect(player.loadVideoById).toHaveBeenLastCalledWith(SONORA_SONG);
+      expect(current()).toBe(SONORA_SONG);
+      expect(video.muted).toBe(false);
+    });
+
+    it("leaves Sonora's own song, ads and the page's restored song audible", () => {
+      const { video } = setupLivePage();
+      for (const type of ["play", "playing", "timeupdate", "volumechange"]) video.dispatchEvent(new Event(type));
+      expect(video.muted).toBe(false);
+
+      document.getElementById("movie_player")!.classList.add("ad-showing");
+      video.dispatchEvent(new Event("playing"));
+      expect(video.muted).toBe(false);
+    });
+
+    it("sets the element's mute in one place only", () => {
+      // Every other `video.muted =` reopens the leak: route changes through enforceSilence().
+      const assignments = BRIDGE_SOURCE.match(/\.muted\s*=(?!=)/g) ?? [];
+      expect(assignments).toHaveLength(1);
+    });
+  });
+
   it("still allows pausing during an ad", () => {
     const { video } = setupPage({ ad: true });
     const bridge = loadBridge();
