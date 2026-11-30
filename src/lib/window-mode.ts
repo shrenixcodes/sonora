@@ -130,6 +130,11 @@ export function clampFrame(frame: Frame, viewport: Size): Frame {
   };
 }
 
+/** Smaller than any real work area: the window is only passing through a restored state. */
+export function isTransientViewport(view: Size): boolean {
+  return view.width < 320 || view.height < 240;
+}
+
 /** The default floating window, centered. */
 export function centeredFrame(viewport: Size): Frame {
   const width = Math.min(FRAME_DEFAULT.width, viewport.width - 48);
@@ -683,6 +688,10 @@ export async function initWindowMode(): Promise<void> {
   // The viewport changes only when the work area does (taskbar, resolution,
   // another monitor) or for fullscreen: keep the frame inside it.
   window.addEventListener("resize", () => {
+    // A window passing through a tiny restored state (Windows' parked
+    // minimized rectangle) is maximized again right away; clamping to it
+    // would shrink the frame into the corner for good.
+    if (isTransientViewport(viewport())) return;
     frame = clampFrame(getFrame(), viewport());
     applyFrame();
     scheduleRegionSync();

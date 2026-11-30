@@ -647,6 +647,23 @@ mod tests {
     }
 
     #[test]
+    fn style_rewrites_keep_the_minimized_and_maximized_bits() {
+        const TRANSPARENT_ISH: u32 = 0x0000_0020;
+        let minimized = WS_MINIMIZE | 0x00CF_0000;
+        // A rewrite that drops WS_MINIMIZE keeps it, and its other changes apply.
+        assert_eq!(
+            keep_window_state(minimized, 0x00CF_0000 | TRANSPARENT_ISH),
+            minimized | TRANSPARENT_ISH
+        );
+        // Nor can a rewrite maximize or un-maximize the window.
+        assert_eq!(
+            keep_window_state(0x00CF_0000, 0x00CF_0000 | WS_MAXIMIZE),
+            0x00CF_0000
+        );
+        assert_eq!(keep_window_state(WS_MAXIMIZE, 0), WS_MAXIMIZE);
+    }
+
+    #[test]
     fn treats_rounding_as_the_same_size() {
         assert!(same_size((1475, 975), (1475, 975)));
         assert!(same_size((1475, 975), (1476, 974)));
@@ -702,6 +719,24 @@ mod tests {
 
 /* -- Native window state events -------------------------------------------- */
 
+const WS_MINIMIZE: u32 = 0x2000_0000;
+const WS_MAXIMIZE: u32 = 0x0100_0000;
+
+/// Carries the minimized and maximized bits over a style rewrite.
+///
+/// Tauri's windowing layer rewrites the whole window style from its own
+/// cached flags whenever one of them changes, which here happens on every
+/// click-through toggle. When Windows minimized the window behind its back
+/// (Show Desktop, or the minimize hand-off's fallback), that rewrite cleared
+/// WS_MINIMIZE: Windows then took the parked 160x28 window at -32000,-32000
+/// for a normal one and kept that as its restore rectangle, so the next
+/// restore showed nothing and the floating frame shrank into the corner.
+/// Only ShowWindow and friends may change these two bits.
+pub fn keep_window_state(old: u32, new: u32) -> u32 {
+    let state = WS_MINIMIZE | WS_MAXIMIZE;
+    (new & !state) | (old & state)
+}
+
 #[cfg(windows)]
 pub use window_state::install_window_state_handler;
 
@@ -722,8 +757,8 @@ mod window_state {
     use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        SC_MINIMIZE, SIZE_MAXIMIZED, SIZE_MINIMIZED, SIZE_RESTORED, SW_MINIMIZE, ShowWindowAsync,
-        WM_SIZE, WM_SYSCOMMAND,
+        GWL_STYLE, SC_MINIMIZE, SIZE_MAXIMIZED, SIZE_MINIMIZED, SIZE_RESTORED, STYLESTRUCT,
+        SW_MINIMIZE, ShowWindowAsync, WM_SIZE, WM_STYLECHANGING, WM_SYSCOMMAND,
     };
     use windows::core::BOOL;
 
@@ -820,6 +855,11 @@ mod window_state {
     ) -> LRESULT {
         if on_window_state(hwnd, message, wparam) {
             return LRESULT(0);
+        }
+        if message == WM_STYLECHANGING && wparam.0 as i32 == GWL_STYLE.0 && lparam.0 != 0 {
+            // Safety: for GWL_STYLE, lparam points to the STYLESTRUCT being applied.
+            let change = unsafe { &mut *(lparam.0 as *mut STYLESTRUCT) };
+            change.styleNew = super::keep_window_state(change.styleOld, change.styleNew);
         }
         unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
     }
