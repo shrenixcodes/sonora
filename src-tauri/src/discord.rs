@@ -170,12 +170,14 @@ impl Presence {
     fn activity(&self) -> activity::Activity<'_> {
         let payload = &self.payload;
 
-        let mut assets = activity::Assets::new()
-            .large_text(sanitize_text(
-                payload.album.as_deref().unwrap_or(""),
-                ACTIVITY_NAME,
-            ))
-            .large_url(LATEST_RELEASE_URL);
+        let mut assets = activity::Assets::new().large_url(LATEST_RELEASE_URL);
+        // Discord shows the image text as the card's third line, under the
+        // artist. Without an album it is left off rather than repeating the
+        // "Sonora" the card already has as its name.
+        let album = sanitize_text(payload.album.as_deref().unwrap_or(""), "");
+        if !album.is_empty() {
+            assets = assets.large_text(album);
+        }
         if let Some(art) = payload.artwork_url.as_deref().and_then(usable_artwork) {
             assets = assets.large_image(art);
         }
@@ -403,6 +405,22 @@ mod tests {
         assert_eq!(json["assets"]["large_url"], LATEST_RELEASE_URL);
         assert_eq!(json["buttons"][0]["label"], "Get Sonora");
         assert_eq!(json["buttons"][0]["url"], LATEST_RELEASE_URL);
+    }
+
+    #[test]
+    fn album_line_is_left_off_without_an_album() {
+        let json = serde_json::to_value(Presence::new(payload(true), 1_000).activity())
+            .expect("serialization failed");
+        assert_eq!(json["assets"]["large_text"], "Test Album");
+
+        for album in [None, Some(String::new()), Some(" ".into())] {
+            let mut p = payload(true);
+            p.album = album;
+            let json = serde_json::to_value(Presence::new(p, 1_000).activity())
+                .expect("serialization failed");
+            assert!(json["assets"].get("large_text").is_none_or(|v| v.is_null()));
+            assert_eq!(json["assets"]["large_url"], LATEST_RELEASE_URL);
+        }
     }
 
     #[test]
