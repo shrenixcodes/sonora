@@ -15,6 +15,7 @@ All notable changes to Sonora are documented in this file.
 - The seek bar is locked while an ad plays, starts empty for a song whose length is not known yet instead of keeping the last song's spot, and no longer jumps that song back to its start from the mouse wheel or arrow keys. A drag cut short by the window losing focus no longer leaves the bar frozen.
 - The play button's tooltip now says Play or Pause, matching what it does.
 - The Discord card no longer shows "Sonora" a second time under the artist for songs without an album.
+- Minimizing or restoring the window with a popup or menu open (such as About Sonora) no longer leaves it floating alone over the desktop or on top of the restore animation; it hides with the window and comes back with it.
 
 ### Documentation and maintenance
 - `AGENTS.md` lists the playback rules that have broken before and the tests that guard them, for contributors and AI coding tools; `CLAUDE.md` points to it, and the pull request template asks playback changes to confirm both and describe how the gap between songs was checked.
