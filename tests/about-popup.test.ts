@@ -117,4 +117,20 @@ describe("About Sonora Pop-up and centered brand logo", () => {
     expect(popupSection).not.toContain("#ffffff");
     expect(popupSection).not.toContain("#38bdf8");
   });
+
+  it("hides an open popup with the rest of the window while it minimizes and comes back", () => {
+    const styles = (name: string) =>
+      readFileSync(path.resolve(import.meta.dirname, `../src/styles/${name}`), "utf8");
+    // An open dialog is drawn above the liquid, so the shell's own rule does not reach it.
+    const symbiote = styles("symbiote.css");
+    const hidden = symbiote.slice(
+      symbiote.indexOf("html:is(.symbiote-primed, .app--restoring) :is(dialog[open]"),
+    );
+    expect(hidden.slice(0, hidden.indexOf("}"))).toContain("opacity: 0 !important;");
+    expect(symbiote).toMatch(/html:is\(\.symbiote-primed, \.app--restoring\) dialog\[open\]::backdrop \{\s*opacity: 0 !important;/);
+    // Dimming the window behind a dialog must not undo the hidden frame.
+    expect(styles("floating.css")).toContain(
+      'html[data-window="floating"]:not(.symbiote-primed):has(dialog[open])',
+    );
+  });
 });
