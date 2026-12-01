@@ -395,7 +395,8 @@ html[data-window="floating"] dialog[open] {
   inset: var(--frame-y) var(--frame-r) var(--frame-b) var(--frame-x);
 }
 
-html[data-window="floating"]:has(dialog[open]) :is(.titlebar, .sidebar, .main, .queue-panel, .player, #app::before) {
+/* Not while primed: dimming would show the old interface the minimize hid. */
+html[data-window="floating"]:not(.symbiote-primed):has(dialog[open]) :is(.titlebar, .sidebar, .main, .queue-panel, .player, #app::before) {
   opacity: 0.45;
   transition: opacity var(--duration-fast) var(--ease-out);
 }

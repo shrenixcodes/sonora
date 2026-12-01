@@ -115,6 +115,19 @@ html.symbiote-primed #app::before {
   transition: opacity 110ms ease-in;
 }
 
+/* Dialogs, menus and notices sit outside the pieces above, and an open dialog
+   is drawn on the top layer, over the liquid. They wait out the minimize and
+   the entrance hidden, then come back with the interface. Important, because a
+   dialog's own entrance animation would otherwise hold it visible. */
+html:is(.symbiote-primed, .app--restoring) :is(dialog[open], .connection-notice, .update-toast, .song-context-menu, .audio-device-menu) {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+html:is(.symbiote-primed, .app--restoring) dialog[open]::backdrop {
+  opacity: 0 !important;
+}
+
 /* While an entrance runs, glass blurs are switched off: every moving panel
    would otherwise re-blur what is behind it on every frame. The panels are
    nearly opaque, so the difference is hard to see. */
