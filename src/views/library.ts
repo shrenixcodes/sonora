@@ -6,12 +6,11 @@
  * the user's account alongside the ones kept in Sonora.
  */
 
-import { el, formatTime } from "@/lib/dom";
+import { el } from "@/lib/dom";
 import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { showPromptDialog } from "@/components/modal-dialog";
-import { attachSongContextMenu } from "@/components/song-context-menu";
-import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikes } from "@/components/track-links";
+import { syncTrackRowLikes } from "@/components/track-links";
+import { createTrackRow } from "@/components/track-row";
 import { icon } from "@/icons";
 import { storage } from "@/lib/storage";
 import { likes, type LikeChange } from "@/lib/likes";
@@ -264,7 +263,12 @@ function showLikedSongs(
   const list = el("div", {
     className: "track-list",
     children: likedTracks.map((t, idx) =>
-      createTrackRow(t, idx + 1, likedTracks),
+      createTrackRow({
+        track: t,
+        index: idx + 1,
+        albumFallback: "Single",
+        onPlay: () => void playerEngine.playTrack(t, likedTracks),
+      }),
     ),
   });
 
@@ -372,7 +376,12 @@ function showHistory(container: HTMLElement, remote: Track[] | null, notice?: HT
   const list = el("div", {
     className: "track-list",
     children: historyTracks.map((t, idx) =>
-      createTrackRow(t, idx + 1, historyTracks),
+      createTrackRow({
+        track: t,
+        index: idx + 1,
+        albumFallback: "Single",
+        onPlay: () => void playerEngine.playTrack(t, historyTracks),
+      }),
     ),
   });
 
@@ -497,8 +506,9 @@ function renderPlaylists(container: HTMLElement): void {
             children: [
               el("img", {
                 attrs: {
-                  src: pl.tracks[0]?.artworkUrl || pl.artworkUrl || "/artwork-placeholder.svg",
+                  src: thumbnailUrl(pl.tracks[0]?.artworkUrl || pl.artworkUrl || "", 180, 2) || "/artwork-placeholder.svg",
                   alt: pl.title,
+                  loading: "lazy",
                 },
               }),
               el("button", {
@@ -632,7 +642,15 @@ function createArtistCard(artist: LibraryArtist): HTMLElement {
     children: [
       el("div", {
         className: "card__artwork card__artwork--round",
-        children: [el("img", { attrs: { src: artist.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" } })],
+        children: [
+          el("img", {
+            attrs: {
+              src: thumbnailUrl(artist.artworkUrl, 180, 2) || "/artwork-placeholder.svg",
+              alt: "",
+              loading: "lazy",
+            },
+          }),
+        ],
       }),
       el("div", {
         className: "card__info",
@@ -683,7 +701,11 @@ function createYtmPlaylistCard(playlist: LibraryPlaylist, kind: "playlist" | "al
         className: "card__artwork",
         children: [
           el("img", {
-            attrs: { src: playlist.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
+            attrs: {
+              src: thumbnailUrl(playlist.artworkUrl, 180, 2) || "/artwork-placeholder.svg",
+              alt: "",
+              loading: "lazy",
+            },
           }),
           el("button", {
             className: "card__play-corner",
@@ -711,74 +733,4 @@ function createYtmPlaylistCard(playlist: LibraryPlaylist, kind: "playlist" | "al
     },
   });
   return card;
-}
-
-function createTrackRow(
-  track: Track,
-  index: number,
-  queueContext: Track[],
-): HTMLElement {
-  const isLiked = likes.isLiked(track.id);
-  const likedOnlyOnYtm = likes.isLikedOnlyOnYtm(track.id);
-  const isPlaying = playerEngine.currentTrack?.id === track.id;
-  const play = () => playerEngine.playTrack(track, queueContext);
-
-  const row = el("div", {
-    className: `track-row${isPlaying ? " is-playing" : ""}`,
-    attrs: {
-      role: "button",
-      tabindex: "0",
-      "data-track-id": track.id,
-      "aria-label": `Play ${track.title} by ${track.artist}`,
-      ...(isPlaying ? { "aria-current": "true" } : {}),
-    },
-    onClick: play,
-    onKeyDown: (e) => {
-      if (e.target === row && (e.key === "Enter" || e.key === " ")) {
-        e.preventDefault();
-        play();
-      }
-    },
-    children: [
-      el("div", { className: "track-row__index", text: String(index) }),
-      el("div", {
-        className: "track-row__play-icon",
-        html: icon("play"),
-        attrs: { "aria-hidden": "true" },
-      }),
-      el("img", {
-        className: "track-row__art",
-        attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: track.title, loading: "lazy" },
-      }),
-      el("div", {
-        className: "track-row__info",
-        children: [
-          el("span", { className: "track-row__title truncate", text: track.title }),
-          createTrackArtistControl(track),
-        ],
-      }),
-      createTrackAlbumControl(track, "Single"),
-      createSongRadioButton(track),
-      el("button", {
-        className: `track-row__like-btn${isLiked ? " track-row__like-btn--active" : ""}`,
-        html: icon("heart"),
-        attrs: {
-          "aria-label": isLiked ? `Unlike ${track.title}` : `Like ${track.title}`,
-          title: likedOnlyOnYtm ? "Unlike from YouTube Music" : isLiked ? "Unlike track" : "Like track",
-          "aria-pressed": String(isLiked),
-        },
-        onClick: (e) => {
-          e.stopPropagation();
-          likes.toggle(track);
-        },
-      }),
-      el("span", {
-        className: "track-row__duration",
-        text: formatTime(track.duration || 0),
-      }),
-    ],
-  });
-
-  attachSongContextMenu(row, track);
-  return row;
 }
