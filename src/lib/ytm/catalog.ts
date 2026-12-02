@@ -72,6 +72,8 @@ export interface SearchResults {
 const HOME_TTL_MS = 5 * 60_000;
 /** Playlists change rarely; a short cache makes playing one again instant. */
 const PLAYLIST_TTL_MS = 10 * 60_000;
+/** Library tabs revisit multi-page lists frequently; cache briefly between tab switches. */
+const LIBRARY_TTL_MS = 2 * 60_000;
 /** A long session browses far more pages than it revisits; keep the recent ones. */
 const MAX_CACHED_PLAYLISTS = 30;
 const MAX_CACHED_ARTISTS = 50;
@@ -247,6 +249,8 @@ export class Catalog {
   private inFlight = new Map<string, Promise<unknown>>();
   private playlists = new BoundedCache<string, { tracks: Track[]; at: number }>(MAX_CACHED_PLAYLISTS);
   private artists = new BoundedCache<string, { page: ArtistPage; at: number }>(MAX_CACHED_ARTISTS);
+  private library = new Map<string, { value: unknown; at: number }>();
+  private cacheEpoch = 0;
   /** How many pages each Home page has loaded, to cap how far it goes. */
   private homePages = new WeakMap<HomePage, number>();
 
@@ -320,10 +324,12 @@ export class Catalog {
 
   /** Forgets cached pages so the next request fetches fresh ones. */
   clearCache(): void {
+    this.cacheEpoch += 1;
     this.home = null;
     this.explore = null;
     this.playlists.clear();
     this.artists.clear();
+    this.library.clear();
   }
 
   /** Fetches an artist page (top songs, albums, singles, related artists). */
@@ -389,13 +395,25 @@ export class Catalog {
   }
 
   /** Songs on the signed-in user's Liked Music playlist. */
-  getLikedSongs(): Promise<TrackList> {
-    return this.fetchTrackList({ kind: "likedSongs" });
+  async getLikedSongs(options: { refresh?: boolean } = {}): Promise<TrackList> {
+    const list = await this.cachedLibrary(
+      "likedSongs",
+      () => this.fetchTrackList({ kind: "likedSongs" }),
+      (res) => res.complete,
+      options.refresh,
+    );
+    return { tracks: [...list.tracks], complete: list.complete };
   }
 
   /** Songs in the signed-in user's YouTube Music listening history. */
-  async getHistory(): Promise<Track[]> {
-    return (await this.fetchTrackList({ kind: "history" })).tracks;
+  async getHistory(options: { refresh?: boolean } = {}): Promise<Track[]> {
+    const list = await this.cachedLibrary(
+      "history",
+      () => this.fetchTrackList({ kind: "history" }),
+      (res) => res.complete,
+      options.refresh,
+    );
+    return [...list.tracks];
   }
 
   /** Likes or removes the like from a track on YouTube Music. Rejects when YouTube Music doesn't take it. */
@@ -405,21 +423,40 @@ export class Catalog {
       videoId,
       rating: isLiked ? "LIKE" : "INDIFFERENT",
     });
+    this.library.delete("likedSongs");
   }
 
   /** Playlists saved in the signed-in user's library. */
-  async getLibraryPlaylists(): Promise<LibraryPlaylist[]> {
-    return parseLibraryPlaylists(await this.fetch({ kind: "libraryPlaylists" }));
+  async getLibraryPlaylists(options: { refresh?: boolean } = {}): Promise<LibraryPlaylist[]> {
+    const items = await this.cachedLibrary(
+      "libraryPlaylists",
+      async () => parseLibraryPlaylists(await this.fetch({ kind: "libraryPlaylists" })),
+      undefined,
+      options.refresh,
+    );
+    return [...items];
   }
 
   /** Albums saved in the signed-in user's library. */
-  async getLibraryAlbums(): Promise<LibraryPlaylist[]> {
-    return parseLibraryAlbums(await this.fetch({ kind: "libraryAlbums" }));
+  async getLibraryAlbums(options: { refresh?: boolean } = {}): Promise<LibraryPlaylist[]> {
+    const items = await this.cachedLibrary(
+      "libraryAlbums",
+      async () => parseLibraryAlbums(await this.fetch({ kind: "libraryAlbums" })),
+      undefined,
+      options.refresh,
+    );
+    return [...items];
   }
 
   /** Artists in the signed-in user's library. */
-  async getLibraryArtists(): Promise<LibraryArtist[]> {
-    return parseLibraryArtists(await this.fetch({ kind: "libraryArtists" }));
+  async getLibraryArtists(options: { refresh?: boolean } = {}): Promise<LibraryArtist[]> {
+    const items = await this.cachedLibrary(
+      "libraryArtists",
+      async () => parseLibraryArtists(await this.fetch({ kind: "libraryArtists" })),
+      undefined,
+      options.refresh,
+    );
+    return [...items];
   }
 
   /**
@@ -456,6 +493,26 @@ export class Catalog {
     if (!onMore) return all;
     all.catch((err) => console.warn("[catalog] stopped loading the rest of a playlist:", err));
     return first;
+  }
+
+  private async cachedLibrary<T>(
+    key: string,
+    load: () => Promise<T>,
+    shouldCache: (value: T) => boolean = () => true,
+    refresh = false,
+  ): Promise<T> {
+    if (!refresh) {
+      const cached = this.library.get(key);
+      if (cached && this.now() - cached.at < LIBRARY_TTL_MS) {
+        return cached.value as T;
+      }
+    }
+    const epoch = this.cacheEpoch;
+    const value = await load();
+    if (epoch === this.cacheEpoch && shouldCache(value)) {
+      this.library.set(key, { value, at: this.now() });
+    }
+    return value;
   }
 
   private async fetchTrackList(request: CatalogRequest): Promise<TrackList> {

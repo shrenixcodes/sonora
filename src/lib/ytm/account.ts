@@ -82,3 +82,6 @@ export class AccountStatus extends EventEmitter<{
 export const account = ytmBridge.available
   ? new AccountStatus((h) => ytmBridge.onState(h), () => catalog.getAccountProfile())
   : new AccountStatus(null);
+
+// Clear cached account-scoped pages before listeners reload for the new account state.
+account.on("change", () => catalog.clearCache());

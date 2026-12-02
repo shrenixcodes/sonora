@@ -436,4 +436,147 @@ describe("Catalog", () => {
 
     expect(tracks.map((t) => t.id)).toEqual(["vid123"]);
   });
+
+  describe("library endpoint caching", () => {
+    const row = (videoId: string) => ({
+      musicResponsiveListItemRenderer: {
+        flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: videoId }] } } }],
+        playlistItemData: { videoId },
+      },
+    });
+    const twoRow = (id: string, title: string, pageType: string, playlistId?: string) => ({
+      musicTwoRowItemRenderer: {
+        title: { runs: [{ text: title }] },
+        subtitle: { runs: [{ text: "Subtitle" }] },
+        navigationEndpoint: { browseEndpoint: { browseId: id, browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType } } } },
+        ...(playlistId
+          ? { thumbnailOverlay: { musicItemThumbnailOverlayRenderer: { content: { musicPlayButtonRenderer: { playNavigationEndpoint: { watchPlaylistEndpoint: { playlistId } } } } } } }
+          : {}),
+      },
+    });
+
+    it("caches liked songs, history, playlists, albums, and artists briefly and expires after TTL", async () => {
+      let time = 0;
+      const fetcher = vi.fn(async (r: CatalogRequest): Promise<unknown> => {
+        if (r.kind === "likedSongs") return { contents: [row("like1")] };
+        if (r.kind === "history") return { contents: [row("hist1")] };
+        if (r.kind === "libraryPlaylists") return { items: [twoRow("VLPL1", "Mix", "MUSIC_PAGE_TYPE_PLAYLIST")] };
+        if (r.kind === "libraryAlbums") return { items: [twoRow("MPRE1", "Album", "MUSIC_PAGE_TYPE_ALBUM", "OLAK1")] };
+        if (r.kind === "libraryArtists") {
+          return {
+            items: [{
+              musicResponsiveListItemRenderer: {
+                navigationEndpoint: { browseEndpoint: { browseId: "UC1", browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: "MUSIC_PAGE_TYPE_ARTIST" } } } },
+                flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: "Artist" }] } } }],
+              },
+            }],
+          };
+        }
+        return {};
+      });
+      const cat = new Catalog(fetcher, () => time);
+
+      await cat.getLikedSongs();
+      await cat.getHistory();
+      await cat.getLibraryPlaylists();
+      await cat.getLibraryAlbums();
+      await cat.getLibraryArtists();
+      expect(fetcher).toHaveBeenCalledTimes(5);
+
+      // Revisits within the short TTL return cached data without fetching
+      time = 60_000;
+      expect((await cat.getLikedSongs()).tracks.map((t) => t.id)).toEqual(["like1"]);
+      expect((await cat.getHistory()).map((t) => t.id)).toEqual(["hist1"]);
+      expect((await cat.getLibraryPlaylists()).map((p) => p.id)).toEqual(["PL1"]);
+      expect((await cat.getLibraryAlbums()).map((a) => a.id)).toEqual(["OLAK1"]);
+      expect((await cat.getLibraryArtists()).map((a) => a.id)).toEqual(["UC1"]);
+      expect(fetcher).toHaveBeenCalledTimes(5);
+
+      // Force refresh bypasses the cache
+      await cat.getHistory({ refresh: true });
+      expect(fetcher).toHaveBeenCalledTimes(6);
+
+      // Expiry after 2 minutes triggers a fresh fetch
+      time += 2 * 60_000;
+      await cat.getLikedSongs();
+      await cat.getLibraryPlaylists();
+      expect(fetcher).toHaveBeenCalledTimes(8);
+
+      // clearCache forces fresh fetches immediately
+      cat.clearCache();
+      await cat.getLibraryAlbums();
+      await cat.getLibraryArtists();
+      expect(fetcher).toHaveBeenCalledTimes(10);
+    });
+
+    it("invalidates cached liked songs only when rateTrack succeeds", async () => {
+      const fetcher = vi
+        .fn(async (r: CatalogRequest): Promise<unknown> => {
+          if (r.kind === "likedSongs") return { contents: [row("s1")] };
+          return {};
+        });
+      const cat = new Catalog(fetcher);
+
+      await cat.getLikedSongs();
+      await cat.getLikedSongs();
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      fetcher.mockRejectedValueOnce(new Error("http-500"));
+      await expect(cat.rateTrack("s2", true)).rejects.toThrow("http-500");
+      await cat.getLikedSongs();
+      expect(fetcher).toHaveBeenCalledTimes(2); // rateTrack only; likedSongs stayed cached
+
+      await cat.rateTrack("s2", true);
+      await cat.getLikedSongs();
+      expect(fetcher).toHaveBeenCalledTimes(4); // rateTrack + fresh likedSongs
+    });
+
+    it("does not cache incomplete liked songs or history responses", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const next = { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: "P2" } } } };
+      let failContinuation = true;
+      const fetcher = vi.fn(async (r: CatalogRequest): Promise<unknown> => {
+        if (r.kind === "continuation") {
+          if (failContinuation) throw new CatalogError("fail", "http-500");
+          return { contents: [row("p2")] };
+        }
+        return { contents: [row("p1"), next] };
+      });
+      const cat = new Catalog(fetcher);
+
+      const first = await cat.getLikedSongs();
+      expect(first.complete).toBe(false);
+      failContinuation = false;
+
+      const second = await cat.getLikedSongs();
+      expect(second.complete).toBe(true);
+      expect(second.tracks.map((t) => t.id)).toEqual(["p1", "p2"]);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+
+      await cat.getLikedSongs();
+      expect(fetcher).toHaveBeenCalledTimes(4);
+      vi.restoreAllMocks();
+    });
+
+    it("does not store stale responses when clearCache runs mid-flight", async () => {
+      let release!: (v: unknown) => void;
+      const fetcher = vi.fn(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      const cat = new Catalog(fetcher);
+
+      const first = cat.getLibraryPlaylists();
+      cat.clearCache();
+      release({ items: [twoRow("VL_OLD", "Old Account", "MUSIC_PAGE_TYPE_PLAYLIST")] });
+      await first;
+
+      fetcher.mockResolvedValueOnce({ items: [twoRow("VL_NEW", "New Account", "MUSIC_PAGE_TYPE_PLAYLIST")] });
+      const second = await cat.getLibraryPlaylists();
+      expect(second.map((p) => p.title)).toEqual(["New Account"]);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+  });
 });
