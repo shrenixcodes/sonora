@@ -62,6 +62,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private readonly queue = new PlayQueue();
   /** Track we asked the page to load; its first report confirms it. */
   private pendingId: string | null = null;
+  /** Outgoing track IDs replaced while a new load is still settling. */
+  private readonly outgoingIds = new Set<string>();
   /** Position reported last, and when, to move the progress bar smoothly between reports. */
   private lastReport = { time: 0, at: 0 };
   private ticker: number | null = null;
@@ -140,6 +142,15 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   /** Tracks after the current one, in the order next() will play them. */
   get upcoming(): Track[] {
     return this.queue.upcoming;
+  }
+
+  /** Whether `trackId` is already loaded in the page and active mid-playback. */
+  isTrackLoaded(trackId: string): boolean {
+    const current = this.currentTrack;
+    const state = this.currentState;
+    if (current?.id !== trackId || this.needsInitialLoad) return false;
+    if (state.status === "playing" || state.status === "loading") return true;
+    return state.status === "paused" && !(state.duration > 0 && state.currentTime >= state.duration);
   }
 
   /* ── Commands ─────────────────────────────────────────── */
@@ -385,12 +396,14 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
         // a song, and a report without an id may still describe the last one.
         if (report.videoId === this.pendingId) {
           this.pendingId = null;
+          this.outgoingIds.clear();
           this.isRepeatingCurrent = false;
           this.clearLoadTimer();
           // A load can leave the page on its own saved volume; put ours back.
           this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
         } else if (!this.isRepeatingCurrent && report.videoId && report.title && this.pageIsOnAnotherTrack(report)) {
           this.pendingId = null;
+          this.outgoingIds.clear();
           this.isRepeatingCurrent = false;
           this.clearLoadTimer();
           this.adoptTrack(report);
@@ -480,6 +493,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    */
   private pageIsOnAnotherTrack(report: YtmState): boolean {
     if (report.videoId === this.state.currentTrack?.id) return false;
+    if (this.pendingId !== null && report.videoId && this.outgoingIds.has(report.videoId)) return false;
     return this.pendingId === null || report.reason === "track";
   }
 
@@ -531,6 +545,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    * tap, but a run of them loads once, for the track the user stops on.
    */
   private load(track: Track, fromSkip = false, repeatingCurrent = false): void {
+    const replacedId = this.state.currentTrack?.id;
+    if (replacedId && replacedId !== track.id) this.outgoingIds.add(replacedId);
+    this.outgoingIds.delete(track.id);
     this.needsInitialLoad = false;
     this.setCurrent(track, false);
     this.state.status = "loading";
@@ -688,6 +705,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private fail(err: unknown): void {
     console.error("[PlaybackEngine]", err);
     this.pendingId = null;
+    this.outgoingIds.clear();
     this.isRepeatingCurrent = false;
     this.clearLoadTimer();
     this.clearSkipTimer();

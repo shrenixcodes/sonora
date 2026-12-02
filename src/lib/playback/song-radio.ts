@@ -61,7 +61,13 @@ function continueRadio(seed: Track): void {
 export async function startSongRadio(track: Track): Promise<RadioResult> {
   cancelPrevious?.();
   stopRadio?.();
-  void playerEngine.playTrack(track, [track]);
+  if (playerEngine.isTrackLoaded(track.id)) {
+    const active = playerEngine.currentTrack ?? track;
+    playerEngine.setQueue([active], active);
+    if (playerEngine.currentState.status === "paused") playerEngine.resume();
+  } else {
+    void playerEngine.playTrack(track, [track]);
+  }
   let cancelled = false;
   const stopQueue = playerEngine.on("queueChange", () => {
     const queue = playerEngine.currentQueue;

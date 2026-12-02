@@ -57,6 +57,7 @@
   let video = null;
   let lastTimeReport = 0;
   let lastLoadedVideoId = null;
+  let loadGeneration = 0;
   let lastAppliedGainDb = null;
   let audioGraph = null;
   let audioGraphFailed = false;
@@ -938,8 +939,14 @@
       }
       applyPlayerQuality();
       syncAudioGraph();
+      const settleGeneration = loadGeneration;
+      const settleVideoId = currentVideoId();
       send("track");
-      setTimeout(() => send("track"), METADATA_SETTLE_MS);
+      setTimeout(() => {
+        if (loadGeneration === settleGeneration && currentVideoId() === settleVideoId) {
+          send("track");
+        }
+      }, METADATA_SETTLE_MS);
     });
     element.addEventListener("timeupdate", () => {
       if (element.currentTime !== lastProgressTime) {
@@ -1191,6 +1198,7 @@
           // Swapping the track inside the running page skips reloading the
           // whole YouTube Music app, which took seconds and dropped the audio.
           if (typeof value === "string") {
+            loadGeneration += 1;
             lastLoadedVideoId = value;
             // Only this song may sound. If the page swaps it for another id,
             // Sonora's engine adopts that one with "adopt".
@@ -1207,6 +1215,7 @@
           // Sonora hands the pick to YouTube Music's autoplay. If the page has
           // already moved on to its pick (held silent since the song ended),
           // that is the song: play it rather than skip past it.
+          loadGeneration += 1;
           if (onForeignSong()) {
             allowedVideoId = currentVideoId();
             handoverFrom = undefined;
@@ -1218,6 +1227,7 @@
           else clickButton("ytmusic-player-bar .next-button");
           break;
         case "previous":
+          loadGeneration += 1;
           handoverFrom = currentVideoId();
           if (p && typeof p.previousVideo === "function") p.previousVideo();
           else clickButton("ytmusic-player-bar .previous-button");

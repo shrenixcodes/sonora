@@ -113,4 +113,62 @@ describe("song radio", () => {
     expect(await startSongRadio(seed)).toEqual({ status: "empty" });
     expect(extend).not.toHaveBeenCalled();
   });
+
+  it("keeps an already loaded playing track uninterrupted while replacing upcoming songs with radio", async () => {
+    const seed = track("seed", "Cigarettes");
+    let queue: Track[] = [track("other"), seed, track("queued")];
+    const play = vi.spyOn(playerEngine, "playTrack").mockResolvedValue();
+    const setQueue = vi.spyOn(playerEngine, "setQueue").mockImplementation((tracks) => {
+      queue = [...tracks];
+      playerEngine.emit("queueChange", queue);
+    });
+    const resume = vi.spyOn(playerEngine, "resume").mockImplementation(() => {});
+    vi.spyOn(playerEngine, "isTrackLoaded").mockReturnValue(true);
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(seed);
+    vi.spyOn(playerEngine, "currentQueue", "get").mockImplementation(() => queue);
+    vi.spyOn(playerEngine, "currentState", "get").mockReturnValue({
+      ...playerEngine.currentState,
+      currentTrack: seed,
+      status: "playing",
+      currentTime: 125,
+    });
+    const extend = vi.spyOn(playerEngine, "extendQueue").mockImplementation((_seed, more) => {
+      queue = [...queue, ...more];
+    });
+    vi.spyOn(catalog, "getPlaylistTracks").mockResolvedValue([seed, track("rec1")]);
+
+    expect(await startSongRadio(seed)).toEqual({ status: "queued", count: 1 });
+    expect(play).not.toHaveBeenCalled();
+    expect(resume).not.toHaveBeenCalled();
+    expect(setQueue).toHaveBeenCalledWith([seed], seed);
+    expect(extend).toHaveBeenCalledWith(seed, [track("rec1")]);
+  });
+
+  it("resumes a loaded paused track in place without restarting it from the start", async () => {
+    const seed = track("seed", "Cigarettes");
+    let queue: Track[] = [seed];
+    const play = vi.spyOn(playerEngine, "playTrack").mockResolvedValue();
+    const setQueue = vi.spyOn(playerEngine, "setQueue").mockImplementation((tracks) => {
+      queue = [...tracks];
+      playerEngine.emit("queueChange", queue);
+    });
+    const resume = vi.spyOn(playerEngine, "resume").mockImplementation(() => {});
+    vi.spyOn(playerEngine, "isTrackLoaded").mockReturnValue(true);
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(seed);
+    vi.spyOn(playerEngine, "currentQueue", "get").mockImplementation(() => queue);
+    vi.spyOn(playerEngine, "currentState", "get").mockReturnValue({
+      ...playerEngine.currentState,
+      currentTrack: seed,
+      status: "paused",
+      currentTime: 125,
+      duration: 227,
+    });
+    vi.spyOn(playerEngine, "extendQueue").mockImplementation(() => {});
+    vi.spyOn(catalog, "getPlaylistTracks").mockResolvedValue([track("rec1")]);
+
+    expect(await startSongRadio(seed)).toEqual({ status: "queued", count: 1 });
+    expect(play).not.toHaveBeenCalled();
+    expect(setQueue).toHaveBeenCalledWith([seed], seed);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
 });
