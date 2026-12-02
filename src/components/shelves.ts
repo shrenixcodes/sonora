@@ -11,6 +11,7 @@ import { el, formatTime } from "@/lib/dom";
 import { attachSongContextMenu } from "@/components/song-context-menu";
 import { createSongRadioButton } from "@/components/song-radio";
 import { createInlineArtistLink } from "@/components/track-links";
+import { markHorizontalWheelScroll } from "@/lib/rubberband";
 import { icon } from "@/icons";
 import { CatalogError, type HomeCollection, type HomeItem, type HomeShelf } from "@/lib/ytm/catalog";
 import { openArtist } from "@/lib/navigation";
@@ -29,8 +30,13 @@ export function enableHorizontalScroll(element: HTMLElement): HTMLElement {
   element.addEventListener(
     "wheel",
     (event: WheelEvent) => {
-      if (Math.abs(event.deltaY) > Math.abs(event.deltaX) && element.scrollWidth > element.clientWidth) {
+      if (
+        !event.defaultPrevented &&
+        Math.abs(event.deltaY) > Math.abs(event.deltaX) &&
+        element.scrollWidth > element.clientWidth
+      ) {
         element.scrollLeft += event.deltaY;
+        markHorizontalWheelScroll(event, element);
         event.preventDefault();
       }
     },

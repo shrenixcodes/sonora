@@ -32,6 +32,13 @@ export function calculateRubberbandOffset(
   return Math.max(-maxOffset, Math.min(maxOffset, next));
 }
 
+const CONVERTED_HORIZONTAL_WHEELS = new WeakMap<WheelEvent, HTMLElement>();
+
+/** Marks a wheel event whose vertical delta was converted into horizontal scroll on `element`. */
+export function markHorizontalWheelScroll(event: WheelEvent, element: HTMLElement): void {
+  CONVERTED_HORIZONTAL_WHEELS.set(event, element);
+}
+
 /**
  * Attaches elastic rubberband overscroll behavior to a scrollable element.
  */
@@ -121,7 +128,9 @@ export function attachRubberband(
   let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null;
 
   const handleWheel = (e: WheelEvent) => {
-    if (e.defaultPrevented) return;
+    const convertedHorizontal =
+      (axis === "horizontal" || axis === "both") && CONVERTED_HORIZONTAL_WHEELS.get(e) === element;
+    if (e.defaultPrevented && !convertedHorizontal) return;
     // Respect user reduced-motion preference
     if (
       typeof window !== "undefined" &&
@@ -140,7 +149,7 @@ export function attachRubberband(
     let nextY = offsetY;
 
     // Vertical elastic follow (gentle progressive pull during scroll, firmer at boundaries)
-    if ((axis === "vertical" || axis === "both") && e.deltaY !== 0) {
+    if (!convertedHorizontal && (axis === "vertical" || axis === "both") && e.deltaY !== 0) {
       const atTop = element.scrollTop <= 0 && e.deltaY < 0;
       const atBottom =
         element.scrollTop + element.clientHeight >= element.scrollHeight - 1 && e.deltaY > 0;
@@ -151,11 +160,12 @@ export function attachRubberband(
     }
 
     // Horizontal elastic follow (gentle progressive pull during scroll, firmer at boundaries)
-    if ((axis === "horizontal" || axis === "both") && e.deltaX !== 0) {
-      const atLeft = element.scrollLeft <= 0 && e.deltaX < 0;
+    const horizontalDelta = convertedHorizontal ? e.deltaY : e.deltaX;
+    if ((axis === "horizontal" || axis === "both") && horizontalDelta !== 0) {
+      const atLeft = element.scrollLeft <= 0 && horizontalDelta < 0;
       const atRight =
-        element.scrollLeft + element.clientWidth >= element.scrollWidth - 1 && e.deltaX > 0;
-      const clampedDelta = Math.sign(-e.deltaX) * Math.min(Math.abs(e.deltaX), atLeft || atRight ? 80 : 48);
+        element.scrollLeft + element.clientWidth >= element.scrollWidth - 1 && horizontalDelta > 0;
+      const clampedDelta = Math.sign(-horizontalDelta) * Math.min(Math.abs(horizontalDelta), atLeft || atRight ? 80 : 48);
       const effectiveDamping = atLeft || atRight ? damping * 0.75 : damping * 0.28;
       nextX = calculateRubberbandOffset(clampedDelta, offsetX, maxOffset, effectiveDamping);
       handled = true;
@@ -209,7 +219,7 @@ export function initRubberbandUX(root: ParentNode = document): void {
     // Transform and listen on the single .queue-panel shell, reading scroll bounds from .queue-panel__list,
     // so header and list move as one capsule without double-transform jitter.
     { sel: ".queue-panel__list", axis: "vertical", target: ".queue-panel", listenOnTarget: true, maxOffset: 12 },
-    { sel: ".shelf__scroll", axis: "horizontal" },
+    { sel: ".shelf", axis: "horizontal", maxOffset: 24 },
   ];
 
   const attachMatches = (node: ParentNode) => {
@@ -222,6 +232,7 @@ export function initRubberbandUX(root: ParentNode = document): void {
           ATTACHED_ELEMENTS.add(el);
 
           const isMain = el.matches("main.main");
+          const isShelf = el.matches(".shelf");
           const appShell = isMain ? el.closest<HTMLElement>("#app") : null;
 
           attachRubberband(el, {
@@ -238,7 +249,9 @@ export function initRubberbandUX(root: ParentNode = document): void {
                   }
                   return true;
                 }
-              : undefined,
+              : isShelf
+                ? () => el.scrollWidth > el.clientWidth
+                : undefined,
             onStateChange: appShell
               ? ({ x, y, stretching, rebounding }) => {
                   appShell.classList.toggle("is-stage-stretching", stretching);
