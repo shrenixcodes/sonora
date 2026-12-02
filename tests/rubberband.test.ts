@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { enableHorizontalScroll } from "../src/components/shelves";
 import {
   calculateRubberbandOffset,
   attachRubberband,
@@ -96,12 +97,14 @@ describe("rubberband UX", () => {
     document.body.innerHTML = `
       <div id="app">
         <div class="ambient-art"></div>
-        <main class="main"><div class="main__scroll-content"></div></main>
+        <main class="main"><div class="main__scroll-content"><div class="shelf"></div></div></main>
         <nav class="sidebar"></nav>
         <div class="queue-panel"><div class="queue-panel__list"><div class="queue-panel__list-content"></div></div></div>
-        <div class="shelf__scroll"></div>
       </div>
     `;
+
+    const shelf = document.querySelector<HTMLElement>(".shelf")!;
+    enableHorizontalScroll(shelf);
 
     initRubberbandUX(document.body);
 
@@ -110,13 +113,35 @@ describe("rubberband UX", () => {
     const sidebar = document.querySelector(".sidebar");
     const queuePanel = document.querySelector<HTMLElement>(".queue-panel")!;
     const queueList = document.querySelector<HTMLElement>(".queue-panel__list")!;
-    const shelf = document.querySelector(".shelf__scroll");
 
     expect(main.classList.contains("rubberband-target")).toBe(true);
     expect(sidebar?.classList.contains("rubberband-target")).toBe(false);
     expect(queuePanel.classList.contains("rubberband-target")).toBe(true);
     expect(queueList.classList.contains("rubberband-target")).toBe(false);
-    expect(shelf?.classList.contains("rubberband-target")).toBe(true);
+    expect(shelf.classList.contains("rubberband-target")).toBe(true);
+
+    // Non-overflowing shelves (e.g. wrapped grids) ignore horizontal rubberband
+    Object.defineProperty(shelf, "scrollWidth", { value: 400, configurable: true });
+    Object.defineProperty(shelf, "clientWidth", { value: 400, configurable: true });
+    shelf.dispatchEvent(new WheelEvent("wheel", { deltaX: -30, bubbles: true }));
+    expect(shelf.classList.contains("is-stretching")).toBe(false);
+
+    // Overflowing shelves stretch horizontally even when vertical wheel is converted to horizontal scroll,
+    // without stretching the outer main stage vertically.
+    Object.defineProperty(shelf, "scrollWidth", { value: 900, configurable: true });
+    Object.defineProperty(shelf, "clientWidth", { value: 400, configurable: true });
+    shelf.scrollLeft = 0;
+    const verticalWheel = new WheelEvent("wheel", { deltaY: -40, deltaX: 0, bubbles: true, cancelable: true });
+    shelf.dispatchEvent(verticalWheel);
+    expect(verticalWheel.defaultPrevented).toBe(true);
+    expect(shelf.classList.contains("is-stretching")).toBe(true);
+    expect(shelf.style.getPropertyValue("--rubberband-x")).not.toBe("");
+    expect(main.classList.contains("is-stretching")).toBe(false);
+
+    vi.advanceTimersByTime(120);
+    expect(shelf.classList.contains("is-stretching")).toBe(false);
+    vi.advanceTimersByTime(400);
+    expect(shelf.classList.contains("is-rebounding")).toBe(false);
 
     // Queue list scrolling stretches only the outer .queue-panel shell (never .queue-panel__list)
     Object.defineProperty(queueList, "scrollTop", { value: 100, writable: true });

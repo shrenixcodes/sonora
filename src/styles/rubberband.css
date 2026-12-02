@@ -36,10 +36,7 @@
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
-/* Horizontal shelf rubberband */
-.shelf__scroll.rubberband-target {
-  will-change: transform;
-}
+/* Horizontal shelves reuse .rubberband-target above so resting shelves do not allocate persistent GPU layers. */
 
 @media (prefers-reduced-motion: reduce) {
   .rubberband-target,
