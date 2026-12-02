@@ -167,21 +167,25 @@ function cardShell(options: {
           ]
         : [el("span", { className: "shelf-card__play", html: icon("play"), attrs: { "aria-hidden": "true" } })];
 
+  const artwork = el("span", {
+    className: "shelf-card__art",
+    children: [
+      el("img", {
+        attrs: {
+          src: thumbnailUrl(options.artworkUrl, 150, 2) || "/artwork-placeholder.svg",
+          alt: "",
+          loading: "lazy",
+        },
+      }),
+      ...playControl,
+    ],
+  });
+
   const card = hasSeparatePlay
     ? el("div", {
         className: `shelf-card${options.round ? " shelf-card--round" : ""}`,
         attrs: { role: "button", tabindex: "0", "aria-label": options.label },
-        children: [
-          el("span", {
-            className: "shelf-card__art",
-            children: [
-              el("img", { attrs: { src: options.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" } }),
-              ...playControl,
-            ],
-          }),
-          el("span", { className: "shelf-card__title truncate", text: options.title }),
-          subtitle,
-        ],
+        children: [artwork, el("span", { className: "shelf-card__title truncate", text: options.title }), subtitle],
         onClick: options.onClick,
         onKeyDown: (e) => {
           if (e.target === card && (e.key === "Enter" || e.key === " ")) {
@@ -193,17 +197,7 @@ function cardShell(options: {
     : el("button", {
         className: `shelf-card${options.round ? " shelf-card--round" : ""}`,
         attrs: { type: "button", "aria-label": options.label },
-        children: [
-          el("span", {
-            className: "shelf-card__art",
-            children: [
-              el("img", { attrs: { src: options.artworkUrl || "/artwork-placeholder.svg", alt: "", loading: "lazy" } }),
-              ...playControl,
-            ],
-          }),
-          el("span", { className: "shelf-card__title truncate", text: options.title }),
-          subtitle,
-        ],
+        children: [artwork, el("span", { className: "shelf-card__title truncate", text: options.title }), subtitle],
         onClick: options.onClick,
       });
 

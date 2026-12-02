@@ -2,11 +2,10 @@
  * Artist detail view — shows an artist's artwork, top songs, albums, singles, and related shelves.
  */
 
-import { el, formatTime } from "@/lib/dom";
+import { el } from "@/lib/dom";
 import { RETRY_ON_RECONNECT } from "@/lib/connection";
-import { attachSongContextMenu } from "@/components/song-context-menu";
-import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, syncTrackRowLikes } from "@/components/track-links";
+import { syncTrackRowLikes } from "@/components/track-links";
+import { createTrackRow } from "@/components/track-row";
 import { likes } from "@/lib/likes";
 import { renderShelves } from "@/components/shelves";
 import { icon } from "@/icons";
@@ -15,7 +14,6 @@ import { playerEngine } from "@/lib/playback/engine";
 import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { catalog, CatalogError, type ArtistPage } from "@/lib/ytm/catalog";
-import { thumbnailUrl } from "@/lib/tracks";
 import type { Track } from "@/types/music";
 
 export { openArtist };
@@ -57,67 +55,6 @@ function createBackButton(): HTMLElement {
       }
     },
   });
-}
-
-function createArtistTrackRow(track: Track, index: number, getQueue: () => Track[]): HTMLElement {
-  const liked = likes.isLiked(track.id);
-  const isPlaying = playerEngine.currentTrack?.id === track.id;
-  const play = () => void playerEngine.playTrack(track, getQueue());
-
-  const row = el("div", {
-    className: `track-row${isPlaying ? " is-playing" : ""}`,
-    attrs: {
-      role: "button",
-      tabindex: "0",
-      "data-track-id": track.id,
-      "aria-label": `Play ${track.title} by ${track.artist}`,
-      ...(isPlaying ? { "aria-current": "true" } : {}),
-    },
-    onClick: play,
-    onKeyDown: (e) => {
-      if (e.target === row && (e.key === "Enter" || e.key === " ")) {
-        e.preventDefault();
-        play();
-      }
-    },
-    children: [
-      el("div", { className: "track-row__index", text: String(index) }),
-      el("div", {
-        className: "track-row__play-icon",
-        html: icon("play"),
-        attrs: { "aria-hidden": "true" },
-      }),
-      el("img", {
-        className: "track-row__art",
-        attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
-      }),
-      el("div", {
-        className: "track-row__info",
-        children: [
-          el("span", { className: "track-row__title truncate", text: track.title }),
-          el("span", { className: "track-row__artist truncate", text: track.artist }),
-        ],
-      }),
-      createTrackAlbumControl(track),
-      createSongRadioButton(track),
-      el("button", {
-        className: `track-row__like-btn${liked ? " track-row__like-btn--active" : ""}`,
-        html: icon("heart"),
-        attrs: { type: "button", "aria-label": liked ? `Unlike ${track.title}` : `Like ${track.title}`, "aria-pressed": String(liked) },
-        onClick: (e) => {
-          e.stopPropagation();
-          likes.toggle(track);
-        },
-      }),
-      el("span", {
-        className: "track-row__duration",
-        text: track.duration ? formatTime(track.duration) : "",
-      }),
-    ],
-  });
-
-  attachSongContextMenu(row, track);
-  return row;
 }
 
 /** Renders the `/artist` page, resolving artist data by browse id or by artist name search. */
@@ -239,7 +176,14 @@ export function renderArtist(container: HTMLElement): void {
             el("div", { className: "section__header", children: headerChildren }),
             el("div", {
               className: "track-list",
-              children: tracks.map((track, idx) => createArtistTrackRow(track, idx + 1, () => tracks)),
+              children: tracks.map((track, idx) =>
+                createTrackRow({
+                  track,
+                  index: idx + 1,
+                  linkArtist: false,
+                  onPlay: () => void playerEngine.playTrack(track, tracks),
+                }),
+              ),
             }),
           ],
         }),

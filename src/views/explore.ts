@@ -12,6 +12,7 @@ import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { catalog, CatalogError } from "@/lib/ytm/catalog";
 import { catalogAvailable } from "@/lib/ytm/client";
+import { thumbnailUrl } from "@/lib/tracks";
 import { placeholderShelf, renderShelves } from "@/components/shelves";
 
 interface MoodCategory {
@@ -157,11 +158,20 @@ function createMoodCard(mood: MoodCategory): HTMLElement {
     artworkFor(mood)
       .then((urls) => {
         if (urls.length === 0) return;
-        mosaic.classList.toggle("mood-card__art--single", urls.length < MOSAIC_SIZE);
+        const single = urls.length < MOSAIC_SIZE;
+        mosaic.classList.toggle("mood-card__art--single", single);
         mosaic.replaceChildren(
           ...urls
-            .slice(0, urls.length < MOSAIC_SIZE ? 1 : MOSAIC_SIZE)
-            .map((src) => el("img", { attrs: { src, alt: "", loading: "lazy" } })),
+            .slice(0, single ? 1 : MOSAIC_SIZE)
+            .map((src) =>
+              el("img", {
+                attrs: {
+                  src: thumbnailUrl(src, single ? 180 : 60, single ? 2 : 3),
+                  alt: "",
+                  loading: "lazy",
+                },
+              }),
+            ),
         );
         card.classList.add("mood-card--has-art");
       })

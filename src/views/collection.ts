@@ -2,12 +2,11 @@
  * Collection view — track list for a YouTube Music playlist/album or a local Sonora playlist.
  */
 
-import { el, formatTime } from "@/lib/dom";
+import { el } from "@/lib/dom";
 import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { showConfirmDialog, showPromptDialog } from "@/components/modal-dialog";
-import { attachSongContextMenu } from "@/components/song-context-menu";
-import { createSongRadioButton } from "@/components/song-radio";
-import { createTrackAlbumControl, createTrackArtistControl, syncTrackRowLikes } from "@/components/track-links";
+import { syncTrackRowLikes } from "@/components/track-links";
+import { createTrackRow } from "@/components/track-row";
 import { likes } from "@/lib/likes";
 import { icon } from "@/icons";
 import {
@@ -22,7 +21,6 @@ import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
 import { storage } from "@/lib/storage";
 import { catalog, CatalogError } from "@/lib/ytm/catalog";
-import { thumbnailUrl } from "@/lib/tracks";
 import type { Playlist, Track } from "@/types/music";
 
 export { openAlbum, openCollection, type CollectionTarget };
@@ -294,8 +292,13 @@ function renderLocalPlaylistView(
   const list = el("div", {
     className: "track-list",
     children: tracks.map((track, idx) =>
-      createCollectionTrackRow(track, idx + 1, () => tracks, () => {
-        storage.removeTrackFromPlaylist(playlist.id, track.id);
+      createTrackRow({
+        track,
+        index: idx + 1,
+        onPlay: () => void playerEngine.playTrack(track, tracks),
+        onRemove: () => {
+          storage.removeTrackFromPlaylist(playlist.id, track.id);
+        },
       }),
     ),
   });
@@ -389,7 +392,14 @@ function renderYtmCollectionView(
         const offset = tracks.length;
         tracks = [...tracks, ...more];
         for (let i = 0; i < more.length; i++) {
-          trackListEl.appendChild(createCollectionTrackRow(more[i], offset + i + 1, () => tracks));
+          const track = more[i];
+          trackListEl.appendChild(
+            createTrackRow({
+              track,
+              index: offset + i + 1,
+              onPlay: () => void playerEngine.playTrack(track, tracks),
+            }),
+          );
         }
         updateSubtitle(tracks.length);
         markPlaying(playerEngine.currentTrack);
@@ -432,7 +442,13 @@ function renderYtmCollectionView(
         updateSubtitle(tracks.length);
         trackListEl = el("div", {
           className: "track-list",
-          children: tracks.map((track, idx) => createCollectionTrackRow(track, idx + 1, () => tracks)),
+          children: tracks.map((track, idx) =>
+            createTrackRow({
+              track,
+              index: idx + 1,
+              onPlay: () => void playerEngine.playTrack(track, tracks),
+            }),
+          ),
         });
         listHost.replaceChildren(trackListEl);
         markPlaying(playerEngine.currentTrack);
@@ -537,97 +553,4 @@ function renderYtmCollectionView(
   };
 
   load();
-}
-
-function createCollectionTrackRow(
-  track: Track,
-  index: number,
-  getQueue: () => Track[],
-  onRemove?: () => void,
-): HTMLElement {
-  const liked = likes.isLiked(track.id);
-  const isPlaying = playerEngine.currentTrack?.id === track.id;
-  const play = () => void playerEngine.playTrack(track, getQueue());
-
-  const children: HTMLElement[] = [
-    el("div", { className: "track-row__index", text: String(index) }),
-    el("div", {
-      className: "track-row__play-icon",
-      html: icon("play"),
-      attrs: { "aria-hidden": "true" },
-    }),
-    el("img", {
-      className: "track-row__art",
-      attrs: { src: thumbnailUrl(track.artworkUrl, 40) || "/artwork-placeholder.svg", alt: "", loading: "lazy" },
-    }),
-    el("div", {
-      className: "track-row__info",
-      children: [
-        el("span", { className: "track-row__title truncate", text: track.title }),
-        createTrackArtistControl(track),
-      ],
-    }),
-    createTrackAlbumControl(track),
-    createSongRadioButton(track),
-    el("button", {
-      className: `track-row__like-btn${liked ? " track-row__like-btn--active" : ""}`,
-      html: icon("heart"),
-      attrs: {
-        type: "button",
-        "aria-label": liked ? `Unlike ${track.title}` : `Like ${track.title}`,
-        "aria-pressed": String(liked),
-      },
-      onClick: (e) => {
-        e.stopPropagation();
-        likes.toggle(track);
-      },
-    }),
-  ];
-
-  if (onRemove) {
-    children.push(
-      el("button", {
-        className: "track-row__remove-btn",
-        html: icon("close"),
-        attrs: {
-          type: "button",
-          "aria-label": `Remove ${track.title} from playlist`,
-          title: "Remove from playlist",
-        },
-        onClick: (e) => {
-          e.stopPropagation();
-          onRemove();
-        },
-      }),
-    );
-  }
-
-  children.push(
-    el("span", {
-      className: "track-row__duration",
-      text: track.duration ? formatTime(track.duration) : "",
-    }),
-  );
-
-  const row = el("div", {
-    className: `track-row${onRemove ? " track-row--removable" : ""}${isPlaying ? " is-playing" : ""}`,
-    attrs: {
-      role: "button",
-      tabindex: "0",
-      "data-track-id": track.id,
-      "aria-label": `Play ${track.title} by ${track.artist}`,
-      ...(isPlaying ? { "aria-current": "true" } : {}),
-    },
-    onClick: play,
-    onKeyDown: (e) => {
-      if (e.target === row && (e.key === "Enter" || e.key === " ")) {
-        e.preventDefault();
-        play();
-      }
-    },
-    children,
-  });
-
-  attachSongContextMenu(row, track, onRemove ? { onRemoveFromPlaylist: onRemove } : undefined);
-  return row;
 }
