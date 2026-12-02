@@ -927,6 +927,8 @@
 
 .playlist-picker,
 .sonora-dialog {
+  /* Restore UA dialog centering overridden by reset.css's universal margin reset. */
+  margin: auto;
   width: min(400px, calc(var(--frame-w) - 32px));
   max-height: min(calc(var(--frame-h) * 0.7), 520px);
   padding: 24px;

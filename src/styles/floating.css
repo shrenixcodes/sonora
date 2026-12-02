@@ -393,6 +393,7 @@ html[data-window="floating"] dialog::backdrop {
 /* Modal dialogs center on the frame, not on the whole screen. */
 html[data-window="floating"] dialog[open] {
   inset: var(--frame-y) var(--frame-r) var(--frame-b) var(--frame-x);
+  margin: auto;
 }
 
 /* Not while primed: dimming would show the old interface the minimize hid. */

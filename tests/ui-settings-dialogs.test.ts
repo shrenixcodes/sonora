@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 const { invokeMock, isTauriMock } = vi.hoisted(() => {
   window.matchMedia ??= (() => ({ matches: false, addEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -234,5 +236,16 @@ describe("UI navigation, dialogs, theme scoping, and player keyboard accessibili
     } finally {
       window.removeEventListener("keydown", shortcut);
     }
+  });
+
+  it("restores margin: auto on modal dialogs overridden by reset.css", () => {
+    const mainCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/main.css"), "utf8");
+    const floatingCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/floating.css"), "utf8");
+
+    const dialogRule = mainCss.match(/\.playlist-picker,\s*\.sonora-dialog\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    const floatingDialogRule = floatingCss.match(/html\[data-window="floating"\] dialog\[open\]\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+
+    expect(dialogRule).toMatch(/^\s*margin:\s*auto;/m);
+    expect(floatingDialogRule).toMatch(/^\s*margin:\s*auto;/m);
   });
 });
