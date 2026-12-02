@@ -1,7 +1,19 @@
-import { describe, it, expect, vi } from "vitest";
-import { AccountStatus } from "../src/lib/ytm/account";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { account, AccountStatus } from "../src/lib/ytm/account";
+import { catalog } from "../src/lib/ytm/catalog";
 
 describe("AccountStatus", () => {
+  afterEach(() => {
+    account.update(false);
+    vi.restoreAllMocks();
+  });
+
+  it("clears cached catalog data when account state changes", () => {
+    const clearSpy = vi.spyOn(catalog, "clearCache");
+    account.update(true);
+    account.update(false);
+    expect(clearSpy).toHaveBeenCalledTimes(2);
+  });
   it("starts unknown and reports only real changes", () => {
     const status = new AccountStatus(null);
     const onChange = vi.fn();
