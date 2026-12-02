@@ -378,6 +378,23 @@ describe("YouTube Music bridge script", () => {
       const assignments = BRIDGE_SOURCE.match(/\.muted\s*=(?!=)/g) ?? [];
       expect(assignments).toHaveLength(1);
     });
+
+    it("drops a delayed metadata track report from an earlier song after loading a new one", () => {
+      const { video, player, bridge } = setupLivePage();
+      win.__TAURI_INTERNALS__!.invoke.mockClear();
+
+      try {
+        video.dispatchEvent(new Event("loadedmetadata"));
+        const beforeLoadCount = reports().length;
+        player.loadVideoById = vi.fn();
+        bridge.exec("load" as never, SONORA_NEXT as never);
+        vi.advanceTimersByTime(650);
+
+        expect(reports().slice(beforeLoadCount).filter((s) => s.reason === "track")).toEqual([]);
+      } finally {
+        window.history.replaceState(null, "", "/watch?v=dQw4w9WgXcQ");
+      }
+    });
   });
 
   it("still allows pausing during an ad", () => {

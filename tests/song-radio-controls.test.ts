@@ -34,4 +34,28 @@ describe("song radio controls", () => {
     const panel = createQueuePanel();
     expect(panel.querySelector('.queue-row--upcoming .song-radio-btn')?.getAttribute("aria-label")).toContain("Next");
   });
+
+  it("queues radio from the Now playing row without restarting an active track", async () => {
+    const play = vi.spyOn(playerEngine, "playTrack").mockResolvedValue();
+    const setQueue = vi.spyOn(playerEngine, "setQueue").mockImplementation(() => {});
+    vi.spyOn(playerEngine, "isTrackLoaded").mockReturnValue(true);
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(song);
+    vi.spyOn(playerEngine, "currentQueue", "get").mockReturnValue([song]);
+    vi.spyOn(playerEngine, "upcoming", "get").mockReturnValue([]);
+    vi.spyOn(playerEngine, "currentState", "get").mockReturnValue({
+      ...playerEngine.currentState,
+      currentTrack: song,
+      status: "playing",
+      currentTime: 125,
+    });
+    const extend = vi.spyOn(playerEngine, "extendQueue").mockImplementation(() => {});
+    const fetch = vi.spyOn(catalog, "getPlaylistTracks").mockResolvedValue([{ ...song, id: "rec", title: "Another" }]);
+    const panel = createQueuePanel();
+    const radio = panel.querySelector<HTMLButtonElement>(".queue-row.is-playing .song-radio-btn")!;
+    radio.click();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("RDAMVMseed"));
+    expect(play).not.toHaveBeenCalled();
+    expect(setQueue).toHaveBeenCalledWith([song], song);
+    expect(extend).toHaveBeenCalledWith(song, [{ ...song, id: "rec", title: "Another" }]);
+  });
 });

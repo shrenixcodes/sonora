@@ -724,4 +724,43 @@ describe("PlaybackEngine with the YouTube Music bridge", () => {
     expect(sent).toContainEqual({ action: "load", value: "bbbbbbbbbbb" });
     expect(sent).not.toContainEqual({ action: "adopt", value: "zzzzzzzzzzz" });
   });
+
+  it("ignores stale track reports from the song being replaced while a new song is loading", () => {
+    const { engine, sent } = setup();
+    engine.playTrack(list[0], list);
+    engine.handleBridgeState(report({ reason: "track", videoId: "aaaaaaaaaaa", title: "Song aaaaaaaaaaa", currentTime: 125 }));
+    expect(engine.isTrackLoaded("aaaaaaaaaaa")).toBe(true);
+
+    engine.playTrack(list[1], [list[1]]);
+    expect(engine.currentState.status).toBe("loading");
+
+    // Delayed metadata/track report for the outgoing track must not pull playback back to it.
+    engine.handleBridgeState(report({ reason: "track", videoId: "aaaaaaaaaaa", title: "Song aaaaaaaaaaa", currentTime: 125 }));
+    expect(engine.currentTrack?.id).toBe("bbbbbbbbbbb");
+    expect(engine.currentState.status).toBe("loading");
+    expect(sent).not.toContainEqual({ action: "adopt", value: "aaaaaaaaaaa" });
+
+    engine.handleBridgeState(report({ reason: "play", videoId: "bbbbbbbbbbb", title: "Song bbbbbbbbbbb", currentTime: 0.2 }));
+    expect(engine.currentTrack?.id).toBe("bbbbbbbbbbb");
+    expect(engine.currentState.status).toBe("playing");
+    expect(engine.currentState.currentTime).toBe(0.2);
+  });
+
+  it("reports loaded state only while the matching track is active mid-playback", () => {
+    const { engine } = setup();
+    expect(engine.isTrackLoaded(list[0].id)).toBe(false);
+
+    engine.playTrack(list[0], [list[0]]);
+    expect(engine.isTrackLoaded(list[0].id)).toBe(true);
+
+    engine.handleBridgeState(report({ reason: "play", videoId: "aaaaaaaaaaa", paused: false, currentTime: 45, duration: 200 }));
+    expect(engine.isTrackLoaded(list[0].id)).toBe(true);
+
+    engine.handleBridgeState(report({ reason: "pause", videoId: "aaaaaaaaaaa", paused: true, currentTime: 45, duration: 200 }));
+    expect(engine.isTrackLoaded(list[0].id)).toBe(true);
+
+    storage.saveSettings({ ...storage.getSettings(), autoPlayNext: false });
+    engine.handleBridgeState(report({ reason: "ended", videoId: "aaaaaaaaaaa", paused: true, currentTime: 200, duration: 200 }));
+    expect(engine.isTrackLoaded(list[0].id)).toBe(false);
+  });
 });
