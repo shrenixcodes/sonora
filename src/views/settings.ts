@@ -5,7 +5,7 @@
  * interface density, ambient visual parameters, audio settings, and theme import/export.
  */
 
-import { el } from "@/lib/dom";
+import { el, setText } from "@/lib/dom";
 import {
   AUDIO_ENHANCEMENT_OPTIONS,
   AUDIO_QUALITY_OPTIONS,
@@ -581,12 +581,13 @@ function createAudioStatusRow(): HTMLElement {
     const state = nextState ?? playerEngine.currentState;
     const isLossless = settings.audioQuality === "lossless" && !state.audioInfo?.fallbackUsed;
     tag.classList.toggle("settings__tag--lossless", isLossless);
+    // Runs on every playback report; unchanged text is left alone.
     if (state.audioInfo?.fallbackUsed && state.audioInfo.effectiveQuality) {
-      tag.textContent = `Best (${audioQualityOption(state.audioInfo.effectiveQuality).label})`;
+      setText(tag, `Best (${audioQualityOption(state.audioInfo.effectiveQuality).label})`);
     } else {
-      tag.textContent = audioQualityOption(settings.audioQuality).badge;
+      setText(tag, audioQualityOption(settings.audioQuality).badge);
     }
-    description.textContent = formatAudioTelemetry(settings, state.audioInfo);
+    setText(description, formatAudioTelemetry(settings, state.audioInfo));
   };
 
   update();

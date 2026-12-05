@@ -10,6 +10,8 @@
  * ring is kept for keyboard users only.
  */
 
+import { setAttr } from "@/lib/dom";
+
 export interface SliderOptions {
   label: string;
   /** Called as the value changes during a drag, for live feedback. */
@@ -43,11 +45,14 @@ export function attachSlider(bar: HTMLElement, options: SliderOptions): Slider {
   bar.setAttribute("aria-valuemin", "0");
   bar.setAttribute("aria-valuemax", "100");
 
+  // Bars are told their value on every playback report, mostly the same one;
+  // rewriting it restyles the bar for nothing.
   const show = (ratio: number) => {
     value = clamp(ratio);
-    bar.style.setProperty("--value", String(value));
-    bar.setAttribute("aria-valuenow", String(Math.round(value * 100)));
-    if (options.valueText) bar.setAttribute("aria-valuetext", options.valueText(value));
+    const css = String(value);
+    if (bar.style.getPropertyValue("--value") !== css) bar.style.setProperty("--value", css);
+    setAttr(bar, "aria-valuenow", String(Math.round(value * 100)));
+    if (options.valueText) setAttr(bar, "aria-valuetext", options.valueText(value));
   };
 
   const ratioAt = (clientX: number) => {

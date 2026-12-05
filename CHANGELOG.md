@@ -6,6 +6,13 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Performance
+- While a song plays, the player bar, the Now Playing quality label and the Settings audio row no longer rebuild their icons, text and tooltips on every once-a-second report from YouTube Music when nothing they show has changed. Each of those rewrites restyled and repainted the transparent window, and in floating mode also re-measured every click-through region.
+- A closed "Up next" panel no longer rebuilds its rows (up to 500, each with artwork) on every song change; it catches up when it opens.
+- Long song lists (Liked Music, playlists, albums, search) open faster: each icon on a row (play, heart, radio) is read once and copied, instead of being read again for every row.
+- Unliking a song on the Liked Music page removes just that row and renumbers the rest, instead of rebuilding the whole list.
+- With a chosen audio output device, the check every 20 seconds that keeps Sonora's sound on that device now runs on its own thread instead of the one that drives the interface, so it can no longer cause a hitch.
+
 ---
 
 ## [0.9.14] – 2026-11-30

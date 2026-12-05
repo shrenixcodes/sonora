@@ -270,6 +270,32 @@ describe("createQueuePanel", () => {
     }
   });
 
+  it("rebuilds a closed panel's rows when it opens, not on every queue change", () => {
+    if (queuePanel.isOpen) queuePanel.toggle();
+    const current = vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const upcoming = vi.spyOn(playerEngine, "upcoming", "get").mockReturnValue(tracks.slice(1, 2));
+    try {
+      const panel = createQueuePanel();
+      const rows = () => panel.querySelectorAll(".queue-row--upcoming").length;
+      expect(rows()).toBe(1);
+
+      upcoming.mockReturnValue(tracks.slice(1, 4));
+      playerEngine.emit("queueChange", tracks);
+      expect(rows()).toBe(1);
+
+      queuePanel.toggle();
+      expect(rows()).toBe(3);
+
+      // An open panel follows the queue straight away.
+      upcoming.mockReturnValue(tracks.slice(1, 2));
+      playerEngine.emit("queueChange", tracks);
+      expect(rows()).toBe(1);
+    } finally {
+      current.mockRestore();
+      upcoming.mockRestore();
+    }
+  });
+
   it("renders rows as accessible buttons with drag support", () => {
     const panel = createQueuePanel();
     const rows = panel.querySelectorAll(".queue-row");

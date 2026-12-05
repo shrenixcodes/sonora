@@ -6,7 +6,7 @@
  * high-res artwork display, and fullscreen immersion.
  */
 
-import { el } from "@/lib/dom";
+import { el, setAttr, setText } from "@/lib/dom";
 import { icon } from "@/icons";
 import {
   audioQualityOption,
@@ -214,13 +214,14 @@ export function renderNowPlaying(container: HTMLElement): void {
     const isNativeLossless = currentSettings.audioQuality === "lossless" && !info?.fallbackUsed;
     qualityBadgeBtn.classList.toggle("now-playing__quality-badge--lossless", isNativeLossless);
     qualityBadgeBtn.classList.toggle("now-playing__quality-badge--fallback", Boolean(info?.fallbackUsed));
-    qualityBadgeBtn.textContent = label;
+    // Runs on every playback report; unchanged text is left alone.
+    setText(qualityBadgeBtn, label);
 
     const upcoming = audioQualityOption(nextAudioQuality(currentSettings.audioQuality)).label;
     const pending = isQualityChangePending(currentSettings, info) ? " Applies from the next song." : "";
     const reason = info?.fallbackUsed && info.fallbackReason ? ` ${info.fallbackReason}.` : "";
-    qualityBadgeBtn.setAttribute("title", `Audio quality: ${label}.${reason}${pending} Click for ${upcoming}.`);
-    qualityBadgeBtn.setAttribute("aria-label", `Audio quality: ${label}. Switch to ${upcoming}`);
+    setAttr(qualityBadgeBtn, "title", `Audio quality: ${label}.${reason}${pending} Click for ${upcoming}.`);
+    setAttr(qualityBadgeBtn, "aria-label", `Audio quality: ${label}. Switch to ${upcoming}`);
   };
   updateQualityBadge();
 

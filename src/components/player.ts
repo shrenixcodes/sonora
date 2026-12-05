@@ -4,7 +4,7 @@
  * Fully integrated with Sonora's PlaybackEngine, storage, and navigation.
  */
 
-import { el, formatTime } from "@/lib/dom";
+import { el, formatTime, removeAttr, setAttr, setMarkup } from "@/lib/dom";
 import { attachSlider, type Slider } from "@/lib/slider";
 import { icon, type IconName } from "@/icons";
 import { audioDevices, formatDeviceKind, iconNameForDevice, transportBadgeText } from "@/lib/audio-devices";
@@ -532,16 +532,17 @@ class PlayerBar {
     const canOpen = Boolean(
       track && !state.error && !state.isAd && state.status !== "loading" && track.artist.trim(),
     );
-    artistEl.toggleAttribute("disabled", !canOpen && !canRetry);
+    const disabled = !canOpen && !canRetry;
+    if (artistEl.hasAttribute("disabled") !== disabled) artistEl.toggleAttribute("disabled", disabled);
     if (canRetry) {
-      artistEl.setAttribute("title", `${text} Click to try again.`);
-      artistEl.setAttribute("aria-label", `${text} Try again`);
+      setAttr(artistEl, "title", `${text} Click to try again.`);
+      setAttr(artistEl, "aria-label", `${text} Try again`);
     } else if (canOpen && track) {
-      artistEl.setAttribute("title", `Open artist: ${track.artist}`);
-      artistEl.setAttribute("aria-label", `Open artist ${track.artist}`);
+      setAttr(artistEl, "title", `Open artist: ${track.artist}`);
+      setAttr(artistEl, "aria-label", `Open artist ${track.artist}`);
     } else {
-      artistEl.removeAttribute("title");
-      artistEl.removeAttribute("aria-label");
+      removeAttr(artistEl, "title");
+      removeAttr(artistEl, "aria-label");
     }
     if (changed || forceReset) {
       syncMarquee(artistViewport, artistText, true);
@@ -578,12 +579,14 @@ class PlayerBar {
   private subscribeToEngine(): void {
     playerEngine.on("stateChange", (state: PlaybackState) => {
       if (!this.elements) return;
+      // This runs on every report from the page (about once a second while a
+      // song plays), so each write below is skipped when nothing changed.
 
       // Play/Pause icon
       const isPlaying = state.status === "playing";
-      this.elements.playBtn.innerHTML = icon(isPlaying ? "pause" : "play");
-      this.elements.playBtn.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
-      this.elements.playBtn.setAttribute("title", isPlaying ? "Pause" : "Play");
+      setMarkup(this.elements.playBtn, icon(isPlaying ? "pause" : "play"));
+      setAttr(this.elements.playBtn, "aria-label", isPlaying ? "Pause" : "Play");
+      setAttr(this.elements.playBtn, "title", isPlaying ? "Pause" : "Play");
 
       // Status line: ads, loading and errors replace the artist until they clear
       const track = state.currentTrack;
@@ -599,44 +602,35 @@ class PlayerBar {
       this.elements.root.classList.toggle("player--error", Boolean(state.error));
       // Ads must play out: no seeking or skipping until they end
       for (const btn of [this.elements.skipBackBtn, this.elements.skipFwdBtn]) {
-        btn.toggleAttribute("disabled", state.isAd);
+        if (btn.hasAttribute("disabled") !== state.isAd) btn.toggleAttribute("disabled", state.isAd);
       }
       // The engine ignores seeks during an ad; a live bar showed the dragged spot anyway.
       this.progressSlider?.setEnabled(!state.isAd && Boolean(track));
 
       // Shuffle & Repeat state
       this.elements.shuffleBtn.classList.toggle("player__btn--active", state.shuffle);
-      this.elements.shuffleBtn.setAttribute("aria-pressed", String(state.shuffle));
+      setAttr(this.elements.shuffleBtn, "aria-pressed", String(state.shuffle));
       const shuffleLabel = state.shuffle ? "Shuffle: On" : "Shuffle: Off";
-      this.elements.shuffleBtn.setAttribute("aria-label", shuffleLabel);
-      this.elements.shuffleBtn.setAttribute("title", shuffleLabel);
+      setAttr(this.elements.shuffleBtn, "aria-label", shuffleLabel);
+      setAttr(this.elements.shuffleBtn, "title", shuffleLabel);
 
       const isRepeat = state.repeat !== "off";
       this.elements.repeatBtn.classList.toggle("player__btn--active", isRepeat);
-      this.elements.repeatBtn.setAttribute("aria-pressed", String(isRepeat));
-      if (state.repeat === "one") {
-        this.elements.repeatBtn.innerHTML = icon("repeatOne");
-        this.elements.repeatBtn.setAttribute("aria-label", "Repeat: One");
-        this.elements.repeatBtn.setAttribute("title", "Repeat: One");
-      } else if (state.repeat === "all") {
-        this.elements.repeatBtn.innerHTML = icon("repeat");
-        this.elements.repeatBtn.setAttribute("aria-label", "Repeat: All");
-        this.elements.repeatBtn.setAttribute("title", "Repeat: All");
-      } else {
-        this.elements.repeatBtn.innerHTML = icon("repeat");
-        this.elements.repeatBtn.setAttribute("aria-label", "Repeat: Off");
-        this.elements.repeatBtn.setAttribute("title", "Repeat: Off");
-      }
+      setAttr(this.elements.repeatBtn, "aria-pressed", String(isRepeat));
+      const repeatLabel = state.repeat === "one" ? "Repeat: One" : state.repeat === "all" ? "Repeat: All" : "Repeat: Off";
+      setMarkup(this.elements.repeatBtn, icon(state.repeat === "one" ? "repeatOne" : "repeat"));
+      setAttr(this.elements.repeatBtn, "aria-label", repeatLabel);
+      setAttr(this.elements.repeatBtn, "title", repeatLabel);
 
       // Volume slider & icon
       const vol = state.isMuted ? 0 : state.volume;
       this.volumeSlider?.setValue(vol);
       const volIcon = vol > 0.5 ? "volumeHigh" : vol > 0 ? "volumeLow" : "volumeMute";
-      this.elements.volumeBtn.innerHTML = icon(volIcon);
+      setMarkup(this.elements.volumeBtn, icon(volIcon));
       const isMuted = state.isMuted || state.volume === 0;
       const volLabel = isMuted ? "Unmute" : "Mute";
-      this.elements.volumeBtn.setAttribute("aria-label", volLabel);
-      this.elements.volumeBtn.setAttribute("title", volLabel);
+      setAttr(this.elements.volumeBtn, "aria-label", volLabel);
+      setAttr(this.elements.volumeBtn, "title", volLabel);
     });
 
     playerEngine.on("trackChange", (track: Track | null) => {
