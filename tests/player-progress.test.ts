@@ -69,6 +69,24 @@ describe("player progress", () => {
     player.remove();
   });
 
+  it("leaves the controls alone when a playback report changes nothing they show", () => {
+    const player = createPlayer();
+    document.body.appendChild(player);
+    const play = player.querySelector<HTMLElement>(".player__play-btn")!;
+    const playing = { ...playerEngine.currentState, status: "playing" as const };
+
+    playerEngine.emit("stateChange", playing);
+    const icon = play.firstElementChild;
+    // The page reports about once a second; the same state must not rebuild the icon.
+    playerEngine.emit("stateChange", { ...playing, currentTime: 12 });
+    expect(play.firstElementChild).toBe(icon);
+
+    playerEngine.emit("stateChange", { ...playing, status: "paused" });
+    expect(play.firstElementChild).not.toBe(icon);
+    expect(play.getAttribute("title")).toBe("Play");
+    player.remove();
+  });
+
   it("locks the seek bar while an ad plays", () => {
     const player = createPlayer();
     document.body.appendChild(player);

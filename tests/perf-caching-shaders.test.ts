@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoundedCache } from "../src/lib/cache";
+import { el } from "../src/lib/dom";
+import { icon } from "../src/icons";
 import { lyricsService } from "../src/lib/lyrics/providers";
 import { getCachedCollection, openCollection } from "../src/lib/navigation";
 import { storage } from "../src/lib/storage";
@@ -132,5 +134,27 @@ describe("Caching, Explore throttling, Lyrics fetch hygiene, and Minimal shader"
 
     renderer.setMode("minimal");
     expect(setShader).toHaveBeenCalledWith(MINIMAL_FRAGMENT_SRC);
+  });
+});
+
+describe("Icon markup in list rows", () => {
+  it("parses each icon once and gives every element its own identical copy", () => {
+    const reference = document.createElement("button");
+    reference.innerHTML = icon("heart");
+    const first = el("button", { html: icon("heart") });
+    const second = el("button", { html: icon("heart") });
+    expect(first.innerHTML).toBe(reference.innerHTML);
+    expect(second.innerHTML).toBe(reference.innerHTML);
+    expect(first.firstElementChild?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+    expect(first.firstElementChild).not.toBe(second.firstElementChild);
+
+    const markup = '<svg data-test="parsed-once" viewBox="0 0 24 24"><path d="M0 0h1"/></svg>';
+    const create = vi.spyOn(document, "createElement");
+    try {
+      for (let i = 0; i < 20; i++) el("span", { html: markup });
+      expect(create.mock.calls.filter(([tag]) => tag === "template")).toHaveLength(1);
+    } finally {
+      create.mockRestore();
+    }
   });
 });

@@ -59,28 +59,49 @@ pub struct AudioOutputState {
     selected_device_id: Mutex<Option<String>>,
     applied_pids: Mutex<HashMap<u32, Option<String>>>,
     last_tree_scan: Mutex<Option<Instant>>,
+    /// Held while routing is applied, so a background re-check and a device
+    /// change never interleave and steer a stream to the old device.
+    routing: Mutex<()>,
 }
 
 impl AudioOutputState {
-    pub fn ensure_process_tree_routed(&self) {
-        let Ok(selected_guard) = self.selected_device_id.lock() else {
-            return;
+    /// Cheap: true at most once every `TREE_RESCAN_INTERVAL`, and only while a
+    /// device is chosen. The caller then runs `route_process_tree`, off the
+    /// main thread (see `ytm_report`).
+    pub fn claim_tree_scan(&self) -> bool {
+        let Ok(selected) = self.selected_device_id.lock() else {
+            return false;
         };
-        let Some(ref target_id) = *selected_guard else {
-            return;
-        };
-        let target_clone = target_id.clone();
-        drop(selected_guard);
+        if selected.is_none() {
+            return false;
+        }
+        drop(selected);
 
         let now = Instant::now();
-        if let Ok(mut last_scan) = self.last_tree_scan.lock() {
-            if let Some(prev) = *last_scan
-                && now.duration_since(prev) < TREE_RESCAN_INTERVAL
-            {
-                return;
-            }
-            *last_scan = Some(now);
+        let Ok(mut last_scan) = self.last_tree_scan.lock() else {
+            return false;
+        };
+        if let Some(prev) = *last_scan
+            && now.duration_since(prev) < TREE_RESCAN_INTERVAL
+        {
+            return false;
         }
+        *last_scan = Some(now);
+        true
+    }
+
+    /// Steers Sonora processes started since the last check (WebView2 can add
+    /// some mid-session) to the chosen device. Snapshots the process list and
+    /// talks to Windows' audio policy, so it is kept off the main thread.
+    pub fn route_process_tree(&self) {
+        let Ok(_routing) = self.routing.lock() else {
+            return;
+        };
+        // Read the choice now, not when the check was claimed: the user may
+        // have changed device since.
+        let Some(target) = self.selected_device_id.lock().ok().and_then(|s| s.clone()) else {
+            return;
+        };
 
         let pids = sonora_process_tree_pids();
         let Ok(mut applied) = self.applied_pids.lock() else {
@@ -93,15 +114,15 @@ impl AudioOutputState {
             .filter(|pid| {
                 applied
                     .get(pid)
-                    .is_none_or(|prev| prev.as_deref() != Some(&target_clone))
+                    .is_none_or(|prev| prev.as_deref() != Some(&target))
             })
             .collect();
         if pending.is_empty() {
             return;
         }
-        if apply_endpoint_to_pids(&pending, Some(&target_clone)).is_ok() {
+        if apply_endpoint_to_pids(&pending, Some(&target)).is_ok() {
             for pid in pending {
-                applied.insert(pid, Some(target_clone.clone()));
+                applied.insert(pid, Some(target.clone()));
             }
         }
     }
@@ -647,6 +668,12 @@ pub fn set_audio_output_device(
         return Err("Selected audio output device is no longer connected.".to_string());
     }
 
+    // Waits for a background re-check that is mid-way, so it cannot apply the
+    // old device after this one.
+    let _routing = state
+        .routing
+        .lock()
+        .map_err(|_| "Audio output state lock poisoned".to_string())?;
     let pids = sonora_process_tree_pids();
     apply_endpoint_to_pids(&pids, normalized.as_deref())?;
 
@@ -669,6 +696,25 @@ pub fn set_audio_output_device(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claims_a_process_tree_check_only_with_a_chosen_device_and_at_most_every_interval() {
+        let state = AudioOutputState::default();
+        assert!(
+            !state.claim_tree_scan(),
+            "nothing to route to the system default"
+        );
+
+        *state.selected_device_id.lock().unwrap() = Some("device".into());
+        assert!(state.claim_tree_scan());
+        assert!(
+            !state.claim_tree_scan(),
+            "a second report within the interval skips the scan"
+        );
+
+        *state.last_tree_scan.lock().unwrap() = Some(Instant::now() - TREE_RESCAN_INTERVAL);
+        assert!(state.claim_tree_scan());
+    }
 
     #[test]
     fn classifies_wired_wireless_and_bluetooth_device_combinations() {

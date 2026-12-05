@@ -39,7 +39,8 @@ export class LikeService extends EventEmitter<{
   }
 
   isLiked(trackId: string): boolean {
-    return this.pending.get(trackId) ?? (storage.isLiked(trackId) || this.remote.has(trackId));
+    // The in-memory YouTube Music set first: it answers most rows without reading saved likes.
+    return this.pending.get(trackId) ?? (this.remote.has(trackId) || storage.isLiked(trackId));
   }
 
   /** True for a song liked only on YouTube Music, not in Sonora's own list. */

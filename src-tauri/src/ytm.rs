@@ -281,8 +281,20 @@ pub fn ytm_report<R: Runtime>(
     }
     log::debug!("ytm state: {state:?}");
 
-    if !state.paused {
-        audio_output.ensure_process_tree_routed();
+    // This command runs on the main thread, which also drives the interface.
+    // The occasional routing re-check snapshots every process and calls into
+    // Windows' audio policy, so it runs on its own short-lived thread.
+    if !state.paused && audio_output.claim_tree_scan() {
+        let app = app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("sonora-audio-route".into())
+            .spawn(move || {
+                app.state::<crate::audio_devices::AudioOutputState>()
+                    .route_process_tree();
+            });
+        if let Err(error) = spawned {
+            log::warn!("could not start the audio routing check: {error}");
+        }
     }
 
     let was_signed_in = account.0.swap(state.signed_in, Ordering::SeqCst);

@@ -6,7 +6,7 @@
  * the user's account alongside the ones kept in Sonora.
  */
 
-import { el } from "@/lib/dom";
+import { el, setText } from "@/lib/dom";
 import { RETRY_ON_RECONNECT } from "@/lib/connection";
 import { showPromptDialog } from "@/components/modal-dialog";
 import { syncTrackRowLikes } from "@/components/track-links";
@@ -179,11 +179,65 @@ function showLikedSongs(
   registerLikeHandler?: (handler: (changes: LikeChange[]) => void) => void,
 ): void {
   const remoteTracks = remote ? [...remote] : null;
-  const likedTracks = dedupeById([...storage.getLikedTracks(), ...(remoteTracks ?? [])]);
+  const currentLikes = () => dedupeById([...storage.getLikedTracks(), ...(remoteTracks ?? [])]);
+  /**
+   * Shared by every row and button below, and only ever changed in place, so
+   * a row removed without a rebuild leaves their queues right too.
+   */
+  const likedTracks = currentLikes();
+  let list: HTMLElement | null = null;
+  let subtitle: HTMLElement | null = null;
+  const savedCount = (count: number) => `${count} song${count === 1 ? "" : "s"} saved`;
+
+  const buildRow = (t: Track, idx: number) =>
+    createTrackRow({
+      track: t,
+      index: idx + 1,
+      albumFallback: "Single",
+      onPlay: () => void playerEngine.playTrack(t, likedTracks),
+    });
+
+  /**
+   * Unliking a song from this page used to rebuild every row (thousands, for a
+   * large library) to drop one. When the change only takes songs away, those
+   * rows are removed and the rest renumbered instead. Anything else (a song
+   * added, a different order, an emptied list) still rebuilds, so the page
+   * always ends up exactly as a rebuild would draw it.
+   */
+  const updateInPlace = (changes: LikeChange[]): boolean => {
+    if (!list || !subtitle) return false;
+    const next = currentLikes();
+    if (next.length === 0) return false;
+    const nextIds = new Set(next.map((t) => t.id));
+    const kept = likedTracks.filter((t) => nextIds.has(t.id));
+    if (kept.length !== next.length || kept.some((t, i) => t !== next[i])) return false;
+    const rows = Array.from(list.children) as HTMLElement[];
+    if (rows.length !== likedTracks.length || rows.some((row, i) => row.dataset.trackId !== likedTracks[i].id)) {
+      return false;
+    }
+
+    rows.forEach((row) => {
+      if (!nextIds.has(row.dataset.trackId ?? "")) row.remove();
+    });
+    likedTracks.splice(0, likedTracks.length, ...next);
+    // A song whose heart changed but is still listed (a like YouTube Music has
+    // not confirmed yet) gets a fresh row, as a rebuild would give it.
+    const changed = new Set(changes.map((change) => change.trackId));
+    (Array.from(list.children) as HTMLElement[]).forEach((row, i) => {
+      if (changed.has(likedTracks[i].id)) {
+        row.replaceWith(buildRow(likedTracks[i], i));
+        return;
+      }
+      const index = row.querySelector(".track-row__index");
+      if (index) setText(index, String(i + 1));
+    });
+    setText(subtitle, savedCount(likedTracks.length));
+    return true;
+  };
+
   let active = true;
   const rerender = (changes: LikeChange[]) => {
     if (!active) return;
-    active = false;
     if (remoteTracks) {
       for (const { trackId, isLiked } of changes) {
         if (isLiked) continue;
@@ -191,6 +245,8 @@ function showLikedSongs(
         if (idx !== -1) remoteTracks.splice(idx, 1);
       }
     }
+    if (updateInPlace(changes)) return;
+    active = false;
     container.replaceChildren();
     showLikedSongs(container, remoteTracks, notice, registerLikeHandler);
   };
@@ -224,10 +280,10 @@ function showLikedSongs(
     className: "page-header",
     children: [
       el("h1", { className: "page-header__title", text: "Liked Music" }),
-      el("p", {
+      (subtitle = el("p", {
         className: "page-header__subtitle",
-        text: `${likedTracks.length} song${likedTracks.length === 1 ? "" : "s"} saved`,
-      }),
+        text: savedCount(likedTracks.length),
+      })),
       likedTracks.length > 0
         ? el("div", {
             className: "page-header__actions",
@@ -260,16 +316,9 @@ function showLikedSongs(
     return;
   }
 
-  const list = el("div", {
+  list = el("div", {
     className: "track-list",
-    children: likedTracks.map((t, idx) =>
-      createTrackRow({
-        track: t,
-        index: idx + 1,
-        albumFallback: "Single",
-        onPlay: () => void playerEngine.playTrack(t, likedTracks),
-      }),
-    ),
+    children: likedTracks.map(buildRow),
   });
 
   container.appendChild(list);
