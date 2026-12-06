@@ -6,12 +6,27 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.9.15] – 2026-12-07
+
+### Playback and interface
+- Starting a song radio from the song that is already playing keeps it playing instead of restarting it from the beginning, and a late update about a song you just skipped can no longer bring back its details.
+- Dialogs (such as new playlist and confirmations) are centered in the window, in both full and floating mode.
+- Scrolling a horizontal row of cards (Home, Explore, artist pages, search) with the mouse wheel now has the same soft, springy stop at each end as the rest of the app.
+- The About window's description is shorter: "An immersive, fluid YouTube Music client".
+
 ### Performance
 - While a song plays, the player bar, the Now Playing quality label and the Settings audio row no longer rebuild their icons, text and tooltips on every once-a-second report from YouTube Music when nothing they show has changed. Each of those rewrites restyled and repainted the transparent window, and in floating mode also re-measured every click-through region.
 - A closed "Up next" panel no longer rebuilds its rows (up to 500, each with artwork) on every song change; it catches up when it opens.
 - Long song lists (Liked Music, playlists, albums, search) open faster: each icon on a row (play, heart, radio) is read once and copied, instead of being read again for every row.
 - Unliking a song on the Liked Music page removes just that row and renumbers the rest, instead of rebuilding the whole list.
 - With a chosen audio output device, the check every 20 seconds that keeps Sonora's sound on that device now runs on its own thread instead of the one that drives the interface, so it can no longer cause a hitch.
+- Switching between Library tabs reuses what was loaded in the last two minutes instead of downloading Liked Music, history, playlists, albums and artists again; liking or unliking a song refreshes Liked Music, and the title bar's refresh button or switching accounts reloads everything.
+- Artwork on album, playlist and artist cards is downloaded at the size it is shown instead of at full player size.
+
+### Maintenance
+- The bundled ad filter lists are refreshed to 7 Dec 2026.
 
 ---
 
