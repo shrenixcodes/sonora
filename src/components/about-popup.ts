@@ -190,7 +190,7 @@ export async function showAboutPopup(): Promise<void> {
         children: [
           el("p", {
             className: "about-popup__desc",
-            text: "An immersive, fluid YouTube Music client with magnetic window awareness and synchronized lyrics.",
+            text: "An immersive, fluid YouTube Music client",
           }),
           el("div", {
             className: "about-popup__meta-list",
