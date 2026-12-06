@@ -141,12 +141,24 @@ html[data-window="floating"] #app.is-stage-rebounding .ambient-art {
   will-change: transform;
 }
 
-html[data-window="floating"] #app.is-stage-stretching::before,
+html[data-window="floating"] #app.is-stage-stretching::before {
+  transition: transform 80ms cubic-bezier(0.22, 1, 0.36, 1),
+              --ambience-1 var(--duration-ambience) var(--ease-in-out),
+              --ambience-2 var(--duration-ambience) var(--ease-in-out),
+              --ambience-3 var(--duration-ambience) var(--ease-in-out);
+}
+
 html[data-window="floating"] #app.is-stage-stretching .ambient-art {
   transition: transform 80ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-html[data-window="floating"] #app.is-stage-rebounding::before,
+html[data-window="floating"] #app.is-stage-rebounding::before {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              --ambience-1 var(--duration-ambience) var(--ease-in-out),
+              --ambience-2 var(--duration-ambience) var(--ease-in-out),
+              --ambience-3 var(--duration-ambience) var(--ease-in-out);
+}
+
 html[data-window="floating"] #app.is-stage-rebounding .ambient-art {
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }

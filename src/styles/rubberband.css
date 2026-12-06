@@ -15,10 +15,24 @@
   initial-value: 0px;
 }
 
+@property --stage-rubberband-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --stage-rubberband-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .rubberband-target {
   --rubberband-x: 0px;
   --rubberband-y: 0px;
-  overscroll-behavior: contain;
+  /* "none", not "contain": contain still lets the browser draw its own
+     bounce, which stacked on top of this one. */
+  overscroll-behavior: none;
 }
 
 /* Only create a transform layer while actively pulling or rebounding so resting fixed overlays stay viewport-bound. */
@@ -37,6 +51,11 @@
 }
 
 /* Horizontal shelves reuse .rubberband-target above so resting shelves do not allocate persistent GPU layers. */
+
+/* Leave room in .section's content-visibility paint containment for horizontal shelf rubberband bounce. */
+.section {
+  overflow-clip-margin: var(--space-6);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .rubberband-target,

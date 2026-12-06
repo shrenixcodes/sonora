@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { enableHorizontalScroll } from "../src/components/shelves";
 import {
@@ -93,6 +95,30 @@ describe("rubberband UX", () => {
     el.remove();
   });
 
+  it("stretches a shelf only past its ends, not while it scrolls in the middle", () => {
+    const shelf = document.createElement("div");
+    let scrollLeft = 200;
+    Object.defineProperty(shelf, "scrollLeft", { get: () => scrollLeft, set: (v: number) => (scrollLeft = v) });
+    Object.defineProperty(shelf, "clientWidth", { value: 400 });
+    Object.defineProperty(shelf, "scrollWidth", { value: 1200 });
+    document.body.appendChild(shelf);
+    attachRubberband(shelf, { axis: "horizontal", maxOffset: 24, edgesOnly: true });
+
+    shelf.dispatchEvent(new WheelEvent("wheel", { deltaX: 60 }));
+    expect(shelf.classList.contains("is-stretching")).toBe(false);
+
+    scrollLeft = 800; // at the right end
+    shelf.dispatchEvent(new WheelEvent("wheel", { deltaX: 60 }));
+    expect(shelf.classList.contains("is-stretching")).toBe(true);
+
+    // Scrolling back into the middle lets it spring back at once.
+    scrollLeft = 500;
+    shelf.dispatchEvent(new WheelEvent("wheel", { deltaX: -60 }));
+    expect(shelf.classList.contains("is-stretching")).toBe(false);
+    expect(shelf.classList.contains("is-rebounding")).toBe(true);
+    shelf.remove();
+  });
+
   it("initializes across main scroll containers, avoids queue double-bounce, and syncs floating stage", () => {
     document.body.innerHTML = `
       <div id="app">
@@ -173,5 +199,95 @@ describe("rubberband UX", () => {
     main.appendChild(np);
     main.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
     expect(main.classList.contains("is-stretching")).toBe(false);
+    np.remove();
+
+    // Horizontal trackpad swipes over an overflowing shelf don't bounce the outer main stage vertically
+    shelf.dispatchEvent(new WheelEvent("wheel", { deltaX: 50, deltaY: 6, bubbles: true }));
+    expect(main.classList.contains("is-stretching")).toBe(false);
+
+    // Window morph cancels active rubberband cleanly instead of fighting transforms
+    main.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, bubbles: true }));
+    expect(main.classList.contains("is-stretching")).toBe(true);
+    window.dispatchEvent(new CustomEvent("sonora:window-morph", { detail: { active: true } }));
+    expect(main.classList.contains("is-stretching")).toBe(false);
+    expect(main.classList.contains("is-rebounding")).toBe(false);
+    expect(app.classList.contains("is-stage-stretching")).toBe(false);
+  });
+
+  it("keeps rebounding until transform transitionend finishes without premature 320ms snap", () => {
+    const el = document.createElement("div");
+    const child = document.createElement("div");
+    el.appendChild(child);
+    Object.defineProperty(el, "scrollTop", { value: 0, writable: true });
+    Object.defineProperty(el, "clientHeight", { value: 400 });
+    Object.defineProperty(el, "scrollHeight", { value: 1000 });
+    document.body.appendChild(el);
+
+    const controller = attachRubberband(el, { axis: "vertical", maxOffset: 12 });
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+    vi.advanceTimersByTime(90);
+    expect(el.classList.contains("is-rebounding")).toBe(true);
+
+    // At 320ms (when the compositor transition may still be finishing), class must remain
+    vi.advanceTimersByTime(320);
+    expect(el.classList.contains("is-rebounding")).toBe(true);
+
+    // Child or unrelated property transitionend events are ignored
+    child.dispatchEvent(Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "transform" }));
+    el.dispatchEvent(Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "opacity" }));
+    expect(el.classList.contains("is-rebounding")).toBe(true);
+
+    // Target transform transitionend completes the rebound immediately
+    el.dispatchEvent(Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "transform" }));
+    expect(el.classList.contains("is-rebounding")).toBe(false);
+
+    controller.destroy();
+    el.remove();
+  });
+
+  it("seeds from live transform offset when continuing a pull mid-rebound", () => {
+    const el = document.createElement("div");
+    Object.defineProperty(el, "scrollTop", { value: 0, writable: true });
+    Object.defineProperty(el, "clientHeight", { value: 400 });
+    Object.defineProperty(el, "scrollHeight", { value: 1000 });
+    document.body.appendChild(el);
+
+    const realGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((node) => {
+      const style = realGetComputedStyle(node);
+      if (node === el && el.classList.contains("is-rebounding")) {
+        return new Proxy(style, {
+          get(target, prop) {
+            if (prop === "transform") return "matrix(1, 0, 0, 1, 0, 9)";
+            const val = Reflect.get(target, prop);
+            return typeof val === "function" ? val.bind(target) : val;
+          },
+        });
+      }
+      return style;
+    });
+
+    const controller = attachRubberband(el, { axis: "vertical", maxOffset: 12 });
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
+    vi.advanceTimersByTime(90);
+    expect(el.classList.contains("is-rebounding")).toBe(true);
+
+    // Small pull downward while visually at +9px should continue past +9px rather than snapping back to ~+2.6px
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -10 }));
+    expect(controller.offset.y).toBeGreaterThan(9);
+
+    controller.destroy();
+    el.remove();
+  });
+
+  it("keeps stage rubberband CSS variables non-inherited and preserves shelf clip margin", () => {
+    const rubberbandCss = fs.readFileSync(path.resolve("src/styles/rubberband.css"), "utf8");
+    const floatingCss = fs.readFileSync(path.resolve("src/styles/floating.css"), "utf8");
+
+    expect(rubberbandCss).toMatch(/@property --stage-rubberband-x\s*\{[^}]*inherits:\s*false;/s);
+    expect(rubberbandCss).toMatch(/@property --stage-rubberband-y\s*\{[^}]*inherits:\s*false;/s);
+    expect(rubberbandCss).toMatch(/\.section\s*\{[^}]*overflow-clip-margin:\s*var\(--space-6\);/s);
+    expect(floatingCss).toMatch(/#app\.is-stage-stretching::before\s*\{[^}]*--ambience-1/s);
+    expect(floatingCss).toMatch(/#app\.is-stage-rebounding::before\s*\{[^}]*--ambience-1/s);
   });
 });
