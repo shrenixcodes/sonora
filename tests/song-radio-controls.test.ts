@@ -58,4 +58,20 @@ describe("song radio controls", () => {
     expect(setQueue).toHaveBeenCalledWith([song], song);
     expect(extend).toHaveBeenCalledWith(song, [{ ...song, id: "rec", title: "Another" }]);
   });
+
+  it("tells screen readers the radio is ready without a popup on screen", async () => {
+    vi.spyOn(playerEngine, "playTrack").mockResolvedValue();
+    vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(song);
+    vi.spyOn(playerEngine, "currentQueue", "get").mockReturnValue([song]);
+    vi.spyOn(playerEngine, "extendQueue").mockImplementation(() => {});
+    vi.spyOn(catalog, "getPlaylistTracks").mockResolvedValue([{ ...song, id: "rec", title: "Another" }]);
+    const host = document.createElement("div");
+    host.append(...renderShelves([{ title: "Quick picks", layout: "list", tracks: [song], items: [] }]));
+    document.body.appendChild(host);
+    host.querySelector<HTMLButtonElement>(".song-radio-btn")!.click();
+    await vi.waitFor(() => expect(document.querySelector(".song-radio-status")?.textContent).toMatch(/^Radio ready/));
+    const status = document.querySelector(".song-radio-status")!;
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.classList.contains("visually-hidden")).toBe(true);
+  });
 });

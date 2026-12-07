@@ -4,10 +4,14 @@ import { startSongRadio } from "@/lib/playback/song-radio";
 import type { Track } from "@/types/music";
 
 let statusTimer: number | undefined;
+/** Read out to screen readers only; there is no popup on screen. */
 function announce(message: string): void {
   let status = document.querySelector<HTMLElement>(".song-radio-status");
   if (!status) {
-    status = el("div", { className: "song-radio-status", attrs: { role: "status", "aria-live": "polite" } });
+    status = el("div", {
+      className: "song-radio-status visually-hidden",
+      attrs: { role: "status", "aria-live": "polite" },
+    });
     document.body.appendChild(status);
   }
   status.textContent = message;

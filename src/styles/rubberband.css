@@ -18,29 +18,30 @@
 .rubberband-target {
   --rubberband-x: 0px;
   --rubberband-y: 0px;
-  overscroll-behavior: contain;
+  /* "none", not "contain": contain still lets the browser draw its own
+     bounce, which stacked on top of this one. */
+  overscroll-behavior: none;
 }
 
-/* Only create a transform layer while actively pulling or rebounding so resting fixed overlays stay viewport-bound. */
+/* Only create a transform layer while actively pulling or rebounding so resting fixed overlays stay viewport-bound.
+   JS spring physics drives --rubberband-x/--rubberband-y per frame without CSS transition fighting or peak stalls. */
 .rubberband-target.is-stretching,
 .rubberband-target.is-rebounding {
   transform: translate3d(var(--rubberband-x, 0px), var(--rubberband-y, 0px), 0);
   will-change: transform;
 }
 
-.rubberband-target.is-stretching {
-  transition: transform 80ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.rubberband-target.is-rebounding {
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) !important;
-}
-
 /* Horizontal shelves reuse .rubberband-target above so resting shelves do not allocate persistent GPU layers. */
+
+/* Leave room in .section's content-visibility paint containment for horizontal shelf rubberband bounce + card hover margin. */
+.section {
+  overflow-clip-margin: var(--space-8);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .rubberband-target,
-  .rubberband-target.is-rebounding {
+  .rubberband-target.is-rebounding,
+  html[data-window="floating"] #app.is-stage-rubberband::before {
     transform: none !important;
     transition: none !important;
   }

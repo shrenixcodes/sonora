@@ -86,7 +86,8 @@ html.is-window-morphing :is(
   .lyrics__scroll-lock,
   .search__filter-chip,
   .settings__btn,
-  .settings__seg-btn
+  .settings__seg-btn,
+  .rubberband-target.is-rebounding
 ) {
   transition: none !important;
 }

@@ -447,9 +447,18 @@ function watchLayout(): void {
     document.querySelectorAll(selector).forEach((node) => observer.observe(node)),
   );
   observer.observe(document.documentElement);
-  // Opening "Up next" changes the grid without resizing every observed part.
+  // Opening "Up next" changes the grid without resizing every observed part;
+  // ignore stage rubberband classes so scrolling never triggers mid-bounce hit-region IPC.
   const app = document.getElementById("app");
-  if (app) new MutationObserver(onLayoutChange).observe(app, { attributes: true, attributeFilter: ["class"] });
+  if (app) {
+    let lastQueueOpen = app.classList.contains("app--queue-open");
+    new MutationObserver(() => {
+      const queueOpen = app.classList.contains("app--queue-open");
+      if (queueOpen === lastQueueOpen) return;
+      lastQueueOpen = queueOpen;
+      onLayoutChange();
+    }).observe(app, { attributes: true, attributeFilter: ["class"] });
+  }
   // Moving the frame changes no panel's size, only the frame variables on <html>.
   new MutationObserver(onLayoutChange).observe(document.documentElement, {
     attributes: true,

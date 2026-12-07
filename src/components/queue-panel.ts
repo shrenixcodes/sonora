@@ -88,10 +88,7 @@ export function createQueuePanel(): HTMLElement {
     ],
   });
 
-  /** Set when the queue changed while the panel was closed; it is rebuilt on opening. */
-  let stale = false;
   const render = () => {
-    stale = false;
     const current = playerEngine.currentTrack;
     const upcoming = playerEngine.upcoming;
     count.textContent = upcoming.length > 0 ? `${upcoming.length} ${upcoming.length === 1 ? "song" : "songs"}` : "";
@@ -111,20 +108,9 @@ export function createQueuePanel(): HTMLElement {
     if (upcoming.length > 0) listContent.appendChild(createGroup("Next", upcoming, false));
   };
 
-  // A closed panel is not displayed, so rebuilding its rows (up to 500, each
-  // with artwork) on every song change only costs time and memory. It catches
-  // up when it opens, before it is drawn.
-  const renderIfOpen = () => {
-    if (queuePanel.isOpen) render();
-    else stale = true;
-  };
-
   // The panel lives for the whole session, so these listeners never need removing.
-  playerEngine.on("trackChange", renderIfOpen);
-  playerEngine.on("queueChange", renderIfOpen);
-  queuePanel.on("change", (open) => {
-    if (open && stale) render();
-  });
+  playerEngine.on("trackChange", render);
+  playerEngine.on("queueChange", render);
   render();
 
   return panel;
