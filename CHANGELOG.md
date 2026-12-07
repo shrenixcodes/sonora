@@ -6,6 +6,11 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Interface
+- Starting a song radio no longer shows a text popup ("Starting song radio...", "Radio ready: 25 songs queued") in the corner; the songs simply appear in Up next. Screen readers still announce it.
+- Rows of cards (Home, Explore, artist pages, search) stretch only when you scroll past either end, instead of drifting and springing back after every wheel notch, which felt slow and laggy.
+- The "Up next" panel keeps its rows up to date while closed again, so opening it no longer stalls its slide-in animation while it rebuilds them.
+
 ---
 
 ## [0.9.15] – 2026-12-07

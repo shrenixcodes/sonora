@@ -20,8 +20,11 @@ use std::path::Path;
 /// between webviews created with identical options, so the main window in
 /// `tauri.conf.json` uses exactly this string (a test checks it). The first
 /// part repeats wry's defaults, which our own arguments would otherwise
-/// replace; autoplay lets the hidden page start tracks without a click.
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+/// replace. ElasticOverscroll is WebView2's own bounce past the end of a
+/// scroll area, which a runtime update turned on; it stacked a second, larger
+/// bounce on Sonora's rubberband. Autoplay lets the hidden page start tracks
+/// without a click.
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,ElasticOverscroll \
      --autoplay-policy=no-user-gesture-required";
 
 /// The YouTube Music page's old profile, under the roaming app data folder.
