@@ -6,10 +6,20 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.9.41] – 2026-12-07
+
 ### Interface
+- Restored whole-capsule elastic scroll bounce for both the central stage and the "Up next" panel within the window gap (`9px` floating, `6px` maximized), moving the floating stage backdrop and blurred artwork in lockstep while keeping scrolled rows and cards clipped strictly inside their rounded glass borders.
+- Refined rubberband spring speed and damping so elasticity adapts dynamically to capsule size (snappier on compact panels like "Up next", smoother on full-screen stages), remaining scroll room and boundary approach, progressive scrolling cadence, touchpad inertia tails, and scroll release.
+- Turned off WebView2's built-in `ElasticOverscroll` so a second browser bounce no longer stacks on top of Sonora's rubberband.
 - Starting a song radio no longer shows a text popup ("Starting song radio...", "Radio ready: 25 songs queued") in the corner; the songs simply appear in Up next. Screen readers still announce it.
 - Rows of cards (Home, Explore, artist pages, search) stretch only when you scroll past either end, instead of drifting and springing back after every wheel notch, which felt slow and laggy.
 - The "Up next" panel keeps its rows up to date while closed again, so opening it no longer stalls its slide-in animation while it rebuilds them.
+
+### Maintenance
+- The bundled ad filter lists are refreshed to 7 Dec 2026.
 
 ---
 
