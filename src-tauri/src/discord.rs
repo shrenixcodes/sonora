@@ -5,7 +5,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const DEFAULT_DISCORD_CLIENT_ID: &str = "463151177836658699";
+/// Sonora's own Discord application, which carries its icon and art assets.
+pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1580371651663630429";
 
 /// Shown as "Listening to Sonora" in place of the Discord application's name.
 const ACTIVITY_NAME: &str = "Sonora";
