@@ -5,9 +5,12 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const DEFAULT_DISCORD_CLIENT_ID: &str = "463151177836658699";
+/// Sonora's own Discord application, which carries its icon and art assets.
+pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1580371651663630429";
 
-/// Shown as "Listening to Sonora" in place of the Discord application's name.
+/// Used as the activity name when a track has no usable title. Otherwise the
+/// title is the name, so friends' activity cards show the song, as they do
+/// for Spotify, instead of the app name.
 const ACTIVITY_NAME: &str = "Sonora";
 
 /// Where the presence card sends people; GitHub redirects it to the newest release.
@@ -173,7 +176,7 @@ impl Presence {
         let mut assets = activity::Assets::new().large_url(LATEST_RELEASE_URL);
         // Discord shows the image text as the card's third line, under the
         // artist. Without an album it is left off rather than repeating the
-        // "Sonora" the card already has as its name.
+        // title the card already has as its name.
         let album = sanitize_text(payload.album.as_deref().unwrap_or(""), "");
         if !album.is_empty() {
             assets = assets.large_text(album);
@@ -188,7 +191,7 @@ impl Presence {
         };
 
         let mut act = activity::Activity::new()
-            .name(ACTIVITY_NAME)
+            .name(sanitize_text(&payload.title, ACTIVITY_NAME))
             .activity_type(activity::ActivityType::Listening)
             .status_display_type(activity::StatusDisplayType::Details)
             .details(sanitize_text(&payload.title, "Sonora Track"))
@@ -401,10 +404,19 @@ mod tests {
         );
         let presence = Presence::new(payload(true), 1_000);
         let json = serde_json::to_value(presence.activity()).expect("serialization failed");
-        assert_eq!(json["name"], "Sonora");
+        assert_eq!(json["name"], "Test Track");
         assert_eq!(json["assets"]["large_url"], LATEST_RELEASE_URL);
         assert_eq!(json["buttons"][0]["label"], "Get Sonora");
         assert_eq!(json["buttons"][0]["url"], LATEST_RELEASE_URL);
+    }
+
+    #[test]
+    fn activity_name_falls_back_to_sonora_without_a_title() {
+        let mut p = payload(true);
+        p.title = " ".into();
+        let json =
+            serde_json::to_value(Presence::new(p, 1_000).activity()).expect("serialization failed");
+        assert_eq!(json["name"], "Sonora");
     }
 
     #[test]

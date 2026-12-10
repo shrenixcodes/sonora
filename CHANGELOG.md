@@ -6,6 +6,10 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Discord
+- Friends' activity cards show the song title instead of "Sonora", the way they do for Spotify.
+- Rich presence uses Sonora's own Discord application, so it can carry the Sonora icon.
+
 ---
 
 ## [0.9.41] – 2026-12-07
