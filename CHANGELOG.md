@@ -8,6 +8,7 @@ All notable changes to Sonora are documented in this file.
 
 ### Playback
 - With shuffle on or a mixed queue, a moment of YouTube Music's own next song could still be heard between tracks. The bridge now listens to YouTube Music's player once it has started, so it silences that song as soon as the player switches.
+- When a song ended on its own, YouTube Music turned the sound back on for its own next song, and about 0.3 s of it was heard before Sonora's song started, with shuffle on or off. The page can no longer unmute a song Sonora did not choose.
 
 ### Discord
 - Friends' activity cards show the song title instead of "Sonora", the way they do for Spotify.

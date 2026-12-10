@@ -86,7 +86,8 @@
    *
    * The element's `muted` flag therefore belongs to this guard alone: Sonora
    * mutes by sending volume 0, never through `muted`, and enforceSilence()
-   * re-applies the rule on every media event, so nothing the page does can
+   * re-applies the rule on every media event. The page's own writes to
+   * `muted` are filtered too (see mustStaySilent), so nothing the page does can
    * turn the sound back on. Do not set `video.muted` anywhere else.
    *
    *  - allowedVideoId: the song Sonora loaded, or accepted from the page.
@@ -1047,8 +1048,32 @@
     for (const type of ["loadstart", "play"]) {
       document.addEventListener(type, (event) => notify(event.target), true);
     }
+    // At a song's end YouTube Music sets `muted = false` itself while starting
+    // its own pick, then plays it. No event follows in time (one came ~300 ms
+    // later in the app), so the guard could only mute again after that much was
+    // heard. The page's own unmute is therefore refused while the element must
+    // stay silent; enforceSilence() still decides every change of `muted`.
+    const mutedProperty = mediaPrototype && Object.getOwnPropertyDescriptor(mediaPrototype, "muted");
+    if (mutedProperty && mutedProperty.get && mutedProperty.set) {
+      Object.defineProperty(mediaPrototype, "muted", {
+        configurable: true,
+        enumerable: mutedProperty.enumerable,
+        get() {
+          return mutedProperty.get.call(this);
+        },
+        set(value) {
+          let muted = !!value;
+          try {
+            if (!muted && hook.mustStaySilent && hook.mustStaySilent(this)) muted = true;
+          } catch {}
+          mutedProperty.set.call(this, muted);
+        },
+      });
+    }
   }
   window[MEDIA_HOOK].handle = noteStrayMedia;
+  window[MEDIA_HOOK].mustStaySilent = (element) =>
+    element === video ? shouldBeSilent() : strayMedia.has(element);
 
   // The <video> element may not exist until something plays, so the sign-in
   // state is reported on its own as soon as the page knows it. Without this,
