@@ -6,6 +6,9 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Playback
+- With shuffle on or a mixed queue, a moment of YouTube Music's own next song could still be heard between tracks. The bridge now listens to YouTube Music's player once it has started, so it silences that song as soon as the player switches.
+
 ---
 
 ## [0.9.41] – 2026-12-07
