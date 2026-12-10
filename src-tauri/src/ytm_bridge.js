@@ -970,11 +970,17 @@
   // stream, with no media event at all. Its player announces the switch the
   // moment it happens; timers in this hidden page are throttled to around a
   // second, so waiting for one let the song be heard (see "Only Sonora decides").
-  const watchedPlayers = new WeakSet();
+  //
+  // These events come through the player's own addEventListener, which it puts
+  // on #movie_player once it has started. The element is in the page earlier,
+  // with the plain DOM addEventListener that never hears them, so wait for the
+  // player (getVideoData) and listen again whenever its addEventListener changes.
+  const watchedPlayers = new WeakMap();
   const watchPlayer = () => {
     const p = player();
-    if (!p || watchedPlayers.has(p) || typeof p.addEventListener !== "function") return;
-    watchedPlayers.add(p);
+    if (!p || typeof p.getVideoData !== "function" || typeof p.addEventListener !== "function") return;
+    if (watchedPlayers.get(p) === p.addEventListener) return;
+    watchedPlayers.set(p, p.addEventListener);
     for (const type of ["onVideoDataChange", "onStateChange"]) {
       try {
         p.addEventListener(type, () => enforceSilence());

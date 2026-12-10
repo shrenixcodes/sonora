@@ -6,6 +6,9 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Playback
+- With shuffle on or a mixed queue, a moment of YouTube Music's own next song could still be heard between tracks. The bridge now listens to YouTube Music's player once it has started, so it silences that song as soon as the player switches.
+
 ### Discord
 - Friends' activity cards show the song title instead of "Sonora", the way they do for Spotify.
 - Rich presence uses Sonora's own Discord application, so it can carry the Sonora icon.

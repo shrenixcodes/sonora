@@ -362,6 +362,39 @@ describe("YouTube Music bridge script", () => {
       expect(video.muted).toBe(false);
     });
 
+    // In the app, #movie_player is in the page before YouTube Music's player
+    // has started. Its events then come through the player's own
+    // addEventListener, which it puts on the element later, not as DOM events.
+    // A bridge that looked too early listened on the plain element and never
+    // heard a same-stream switch, so YouTube Music's own pick leaked whenever it
+    // differed from Sonora's next song (shuffle, mixed queues).
+    it("listens through the player's own events once the player starts, even if it looked earlier", () => {
+      const { video } = setupPage({ ad: false });
+      const player = document.getElementById("movie_player") as HTMLElement & Record<string, unknown>;
+      const bridge = loadBridge(); // looks at #movie_player before the player has started
+      vi.advanceTimersByTime(600);
+
+      let id = SONORA_SONG;
+      const listeners: Record<string, Array<() => void>> = {};
+      player.getVideoData = () => ({ video_id: id });
+      player.addEventListener = (type: string, listener: () => void) => {
+        (listeners[type] ??= []).push(listener);
+      };
+      player.loadVideoById = vi.fn((next: string) => {
+        id = next;
+      });
+      vi.advanceTimersByTime(600);
+      bridge.exec("load" as never, SONORA_SONG as never);
+      expect(video.muted).toBe(false);
+
+      id = YTM_AUTOPLAY;
+      for (const listener of listeners.onVideoDataChange ?? []) listener();
+      expect(video.muted).toBe(true);
+
+      bridge.exec("load" as never, SONORA_NEXT as never);
+      expect(video.muted).toBe(false);
+    });
+
     it("never lets a second element play over the attached one", () => {
       const { video } = setupLivePage();
       const extra = document.createElement("video");
