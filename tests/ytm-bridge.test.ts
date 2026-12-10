@@ -395,6 +395,27 @@ describe("YouTube Music bridge script", () => {
       expect(video.muted).toBe(false);
     });
 
+    // Recorded in the app (0.9.41): at a song's end YouTube Music moved on to its
+    // own pick in the same stream, the bridge muted it, and then the page set
+    // `muted = false` itself and called play() on the already playing element.
+    // Neither fires an event in time; the next volumechange came ~300 ms later,
+    // and that much of YouTube Music's pick was heard.
+    it("never lets the page turn the sound back on for its own pick, even without an event", () => {
+      const { video, bridge, autoplay } = setupLivePage();
+
+      autoplay();
+      expect(video.muted).toBe(true);
+      video.muted = false; // the page's own write, with no event after it
+      expect(video.muted).toBe(true);
+
+      // Sonora's own song may be unmuted by the page as usual.
+      bridge.exec("load" as never, SONORA_NEXT as never);
+      expect(video.muted).toBe(false);
+      video.muted = true;
+      video.muted = false;
+      expect(video.muted).toBe(false);
+    });
+
     it("never lets a second element play over the attached one", () => {
       const { video } = setupLivePage();
       const extra = document.createElement("video");
