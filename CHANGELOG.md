@@ -6,6 +6,10 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.10.5] – 2026-12-13
+
 ### Performance
 - Sonora's window no longer grows in memory the longer it stays open. Every visit to Home, Explore or a page with rows of cards kept a hidden copy of the old page alive (about 2,000 elements each time), so a long session could reach 500 MB. Old pages are now freed as soon as you leave them.
 
