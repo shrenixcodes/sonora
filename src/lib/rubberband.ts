@@ -966,6 +966,25 @@ export function initRubberbandUX(root: ParentNode = document): void {
   ];
 
   const mainControllers: Array<{ el: HTMLElement; instance: RubberbandInstance }> = [];
+  /**
+   * Every attachment, so it can be let go once its element leaves the page.
+   * Each one listens on the window, and that listener holds the element and,
+   * through it, the whole page it was part of. Views throw their shelves away
+   * on every visit (Home also on every refresh), so without this each visit
+   * kept a full copy of the old page alive: hundreds of MB over a long session.
+   */
+  const controllers: Array<{ el: HTMLElement; instance: RubberbandInstance }> = [];
+
+  const releaseDetached = () => {
+    for (let i = controllers.length - 1; i >= 0; i--) {
+      const { el, instance } = controllers[i];
+      if (el.isConnected) continue;
+      controllers.splice(i, 1);
+      instance.destroy();
+      // Attached again if the same element is ever shown again.
+      ATTACHED_ELEMENTS.delete(el);
+    }
+  };
 
   const attachMatches = (node: ParentNode) => {
     for (const { sel, axis, target, capsuleTarget, listenOnCapsule, maxOffset, damping, edgesOnly } of selectors) {
@@ -1044,6 +1063,7 @@ export function initRubberbandUX(root: ParentNode = document): void {
                 }
               : undefined,
           });
+          controllers.push({ el, instance });
 
           if (isMain) {
             mainControllers.push({ el, instance });
@@ -1068,8 +1088,10 @@ export function initRubberbandUX(root: ParentNode = document): void {
   // Watch for dynamically added scroll containers (e.g. shelves or route transitions)
   if (typeof MutationObserver !== "undefined") {
     const observer = new MutationObserver((mutations) => {
+      let removed = false;
       for (const m of mutations) {
         if (m.type === "childList") {
+          if (m.removedNodes.length > 0) removed = true;
           m.addedNodes.forEach((node) => {
             if (node instanceof HTMLElement) {
               attachMatches(node);
@@ -1077,6 +1099,7 @@ export function initRubberbandUX(root: ParentNode = document): void {
           });
         }
       }
+      if (removed) releaseDetached();
       for (let i = mainControllers.length - 1; i >= 0; i--) {
         const entry = mainControllers[i];
         if (!entry.el.isConnected) {

@@ -565,6 +565,45 @@ describe("rubberband UX", () => {
     el.remove();
   });
 
+  it("lets go of a shelf once it leaves the page, so old pages can be freed", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const added: EventListenerOrEventListenerObject[] = [];
+    const removed: EventListenerOrEventListenerObject[] = [];
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((type, listener, options) => {
+      if (type === "sonora:window-morph" && listener) added.push(listener);
+      add(type, listener, options);
+    });
+    vi.spyOn(window, "removeEventListener").mockImplementation((type, listener, options) => {
+      if (type === "sonora:window-morph" && listener) removed.push(listener);
+      remove(type, listener, options);
+    });
+    initRubberbandUX(root);
+
+    // A view renders its shelves, then the user leaves it.
+    const page = document.createElement("div");
+    page.innerHTML = `<div class="shelf"></div><div class="shelf"></div>`;
+    root.appendChild(page);
+    await Promise.resolve();
+    expect(added).toHaveLength(2);
+
+    page.remove();
+    await Promise.resolve();
+    // Nothing on the window may still point at the old page.
+    expect(new Set(removed)).toEqual(new Set(added));
+
+    // Shown again, a shelf stretches again.
+    root.appendChild(page);
+    await Promise.resolve();
+    expect(added).toHaveLength(4);
+    expect(page.querySelector(".shelf")!.classList.contains("rubberband-target")).toBe(true);
+
+    vi.restoreAllMocks();
+    root.remove();
+  });
+
   it("keeps rubberband CSS variables non-inherited, drives transforms without CSS transitions, and preserves shelf clip margin", () => {
     const rubberbandCss = fs.readFileSync(path.resolve("src/styles/rubberband.css"), "utf8");
     const floatingCss = fs.readFileSync(path.resolve("src/styles/floating.css"), "utf8");
