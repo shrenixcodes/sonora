@@ -25,6 +25,112 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(15);
 /// song can play for minutes without anything else changing.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
+/// How long a change waits before it is sent. Sonora reports a song change as
+/// a few updates within a second (the song, then its length once the player
+/// knows it); waiting lets them reach Discord as one.
+const SETTLE_DELAY: Duration = Duration::from_millis(500);
+
+/// Discord accepts every update but quietly ignores some that come too soon
+/// after the last one, which left the card without its progress bar until the
+/// next refresh. An update sent this soon after the previous one is sent
+/// again once this much time has passed.
+const CONFIRM_DELAY: Duration = Duration::from_secs(20);
+
+/// Decides when the presence goes out to Discord next.
+#[derive(Debug, Default)]
+struct SendSchedule {
+    /// When the presence last reached Discord.
+    last_sent: Option<Instant>,
+    /// When to send next; None until something needs sending.
+    next: Option<Instant>,
+}
+
+impl SendSchedule {
+    /// The presence changed: send it once the burst has settled.
+    fn on_change(&mut self, now: Instant) {
+        self.next = Some(now + SETTLE_DELAY);
+    }
+
+    /// The presence reached Discord. A send that followed the previous one
+    /// closely is repeated, in case Discord ignored it; otherwise the next
+    /// send is the regular refresh.
+    fn on_sent(&mut self, now: Instant) {
+        let close_to_previous = self
+            .last_sent
+            .is_some_and(|prev| now.saturating_duration_since(prev) < CONFIRM_DELAY);
+        self.last_sent = Some(now);
+        self.next = Some(
+            now + if close_to_previous {
+                CONFIRM_DELAY
+            } else {
+                REFRESH_INTERVAL
+            },
+        );
+    }
+
+    /// Discord could not be reached; look for it again later.
+    fn on_failed(&mut self, now: Instant) {
+        self.next = Some(now + RETRY_INTERVAL);
+    }
+
+    fn is_due(&self, now: Instant) -> bool {
+        self.next.is_some_and(|next| now >= next)
+    }
+
+    fn time_left(&self, now: Instant) -> Duration {
+        self.next
+            .map_or(RETRY_INTERVAL, |next| next.saturating_duration_since(now))
+    }
+}
+
+/// How long a paused song stays on the Discord profile. Without a limit a song
+/// left paused overnight showed as listened to for hours; after this the
+/// activity is removed, and it comes back as soon as playback resumes.
+const PAUSED_TIMEOUT: Duration = Duration::from_secs(70);
+
+/// Tracks how long playback has been paused, so a paused presence can be
+/// taken off Discord after [`PAUSED_TIMEOUT`].
+#[derive(Debug, Default)]
+struct PauseClock {
+    /// When playback paused; None while playing or with nothing to show.
+    since: Option<Instant>,
+    /// True once the paused presence has been removed from Discord.
+    hidden: bool,
+}
+
+impl PauseClock {
+    /// Records a new activity. Further paused updates (another song picked,
+    /// a seek) keep the time the pause began, so only playing resets it.
+    fn on_activity(&mut self, is_playing: bool, now: Instant) {
+        if is_playing {
+            *self = Self::default();
+        } else if self.since.is_none() {
+            self.since = Some(now);
+        }
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// True when the paused presence is due to be removed and still shows.
+    fn is_due(&self, now: Instant) -> bool {
+        !self.hidden
+            && self
+                .since
+                .is_some_and(|since| now.saturating_duration_since(since) >= PAUSED_TIMEOUT)
+    }
+
+    /// How long until the paused presence is due, if it still shows.
+    fn time_left(&self, now: Instant) -> Option<Duration> {
+        if self.hidden {
+            return None;
+        }
+        self.since
+            .map(|since| PAUSED_TIMEOUT.saturating_sub(now.saturating_duration_since(since)))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscordActivityPayload {
@@ -266,33 +372,49 @@ fn deliver(connection: &mut Option<Connection>, presence: &Presence) -> bool {
     false
 }
 
+/// Removes the activity from Discord. A failed write means the connection is
+/// dead, so it is dropped and made again on the next delivery.
+fn clear(connection: &mut Option<Connection>) {
+    if let Some(conn) = connection.as_mut()
+        && let Err(e) = conn.ipc.clear_activity()
+    {
+        log::debug!("Discord clear_activity failed: {:?}", e);
+        disconnect(connection);
+    }
+}
+
 fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
     let mut connection: Option<Connection> = None;
     let mut presence: Option<Presence> = None;
-    // When the current presence last reached Discord; None until it has.
-    let mut last_sent: Option<Instant> = None;
+    let mut schedule = SendSchedule::default();
+    let mut paused = PauseClock::default();
 
     loop {
         // With nothing to show there is nothing to retry or refresh, so the
         // thread sleeps until the next command instead of waking every 15 s.
-        let command = if presence.is_some() {
-            receiver.recv_timeout(RETRY_INTERVAL)
+        // That includes a paused song already taken off Discord.
+        let command = if presence.is_some() && !paused.hidden {
+            let now = Instant::now();
+            let wait = paused
+                .time_left(now)
+                .map_or(schedule.time_left(now), |left| {
+                    left.min(schedule.time_left(now))
+                });
+            receiver.recv_timeout(wait)
         } else {
             receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match command {
             Ok(DiscordCommand::SetActivity(payload)) => {
+                let now = Instant::now();
+                paused.on_activity(payload.is_playing, now);
                 presence = Some(Presence::new(payload, unix_now()));
-                last_sent = None;
+                schedule.on_change(now);
             }
             Ok(DiscordCommand::ClearActivity) => {
                 presence = None;
-                if let Some(conn) = connection.as_mut()
-                    && let Err(e) = conn.ipc.clear_activity()
-                {
-                    log::debug!("Discord clear_activity failed: {:?}", e);
-                    disconnect(&mut connection);
-                }
+                paused.reset();
+                clear(&mut connection);
                 continue;
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -302,11 +424,21 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
         let Some(current) = presence.as_ref() else {
             continue;
         };
-        if last_sent.is_some_and(|sent| sent.elapsed() < REFRESH_INTERVAL) {
+        if paused.hidden {
+            continue;
+        }
+        if paused.is_due(Instant::now()) {
+            paused.hidden = true;
+            clear(&mut connection);
+            continue;
+        }
+        if !schedule.is_due(Instant::now()) {
             continue;
         }
         if deliver(&mut connection, current) {
-            last_sent = Some(Instant::now());
+            schedule.on_sent(Instant::now());
+        } else {
+            schedule.on_failed(Instant::now());
         }
     }
 
@@ -433,6 +565,99 @@ mod tests {
             assert!(json["assets"].get("large_text").is_none_or(|v| v.is_null()));
             assert_eq!(json["assets"]["large_url"], LATEST_RELEASE_URL);
         }
+    }
+
+    #[test]
+    fn a_burst_of_changes_is_sent_once_it_settles() {
+        let start = Instant::now();
+        let mut schedule = SendSchedule::default();
+        schedule.on_change(start);
+        schedule.on_change(start + Duration::from_millis(300));
+        assert!(!schedule.is_due(start + Duration::from_millis(700)));
+        assert!(schedule.is_due(start + Duration::from_millis(800)));
+    }
+
+    #[test]
+    fn a_send_soon_after_the_last_is_confirmed_later() {
+        let start = Instant::now();
+        let mut schedule = SendSchedule::default();
+        schedule.on_sent(start);
+        // A lone send just waits for the regular refresh.
+        assert_eq!(schedule.time_left(start), REFRESH_INTERVAL);
+
+        // The song's length arrives right after; Discord may ignore that send.
+        let second = start + Duration::from_secs(2);
+        schedule.on_change(second);
+        schedule.on_sent(second + SETTLE_DELAY);
+        assert_eq!(schedule.time_left(second + SETTLE_DELAY), CONFIRM_DELAY);
+
+        // The confirmation itself is far enough apart to end the chain.
+        let confirm = second + SETTLE_DELAY + CONFIRM_DELAY;
+        assert!(schedule.is_due(confirm));
+        schedule.on_sent(confirm);
+        assert_eq!(schedule.time_left(confirm), REFRESH_INTERVAL);
+    }
+
+    #[test]
+    fn unreachable_discord_is_retried() {
+        let start = Instant::now();
+        let mut schedule = SendSchedule::default();
+        schedule.on_failed(start);
+        assert_eq!(schedule.time_left(start), RETRY_INTERVAL);
+    }
+
+    #[test]
+    fn paused_presence_is_removed_after_the_timeout() {
+        let start = Instant::now();
+        let mut clock = PauseClock::default();
+        clock.on_activity(false, start);
+        assert!(!clock.is_due(start + PAUSED_TIMEOUT - Duration::from_secs(1)));
+        assert_eq!(
+            clock.time_left(start + Duration::from_secs(60)),
+            Some(PAUSED_TIMEOUT - Duration::from_secs(60))
+        );
+        assert!(clock.is_due(start + PAUSED_TIMEOUT));
+
+        clock.hidden = true;
+        assert!(!clock.is_due(start + PAUSED_TIMEOUT * 2));
+        assert_eq!(clock.time_left(start + PAUSED_TIMEOUT), None);
+    }
+
+    #[test]
+    fn playing_never_times_out() {
+        let start = Instant::now();
+        let mut clock = PauseClock::default();
+        clock.on_activity(true, start);
+        assert!(!clock.is_due(start + PAUSED_TIMEOUT * 10));
+        assert_eq!(clock.time_left(start), None);
+    }
+
+    #[test]
+    fn more_paused_updates_keep_the_pause_start() {
+        let start = Instant::now();
+        let mut clock = PauseClock::default();
+        clock.on_activity(false, start);
+        // Picking another song or seeking while paused does not extend it.
+        clock.on_activity(false, start + Duration::from_secs(200));
+        assert!(clock.is_due(start + PAUSED_TIMEOUT));
+    }
+
+    #[test]
+    fn resuming_shows_the_presence_again_and_restarts_the_timer() {
+        let start = Instant::now();
+        let mut clock = PauseClock::default();
+        clock.on_activity(false, start);
+        clock.hidden = true;
+
+        let resumed = start + PAUSED_TIMEOUT * 5;
+        clock.on_activity(true, resumed);
+        assert!(!clock.hidden);
+        assert!(!clock.is_due(resumed + PAUSED_TIMEOUT));
+
+        let paused_again = resumed + Duration::from_secs(30);
+        clock.on_activity(false, paused_again);
+        assert!(!clock.is_due(paused_again + PAUSED_TIMEOUT - Duration::from_secs(1)));
+        assert!(clock.is_due(paused_again + PAUSED_TIMEOUT));
     }
 
     #[test]
