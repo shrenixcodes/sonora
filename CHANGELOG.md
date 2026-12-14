@@ -8,6 +8,7 @@ All notable changes to Sonora are documented in this file.
 
 ### Discord
 - A paused song no longer stays on your Discord profile for hours. After 4 minutes paused the activity is removed, and it comes back as soon as you press play. While it is hidden Sonora stops checking in with Discord altogether.
+- After a song change the card could show only a running clock, without the progress bar, for up to a minute. Discord quietly ignores updates sent too close together, so Sonora now sends a song change as a single update and confirms it once more shortly after.
 
 ---
 

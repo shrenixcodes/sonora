@@ -25,6 +25,64 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(15);
 /// song can play for minutes without anything else changing.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
+/// How long a change waits before it is sent. Sonora reports a song change as
+/// a few updates within a second (the song, then its length once the player
+/// knows it); waiting lets them reach Discord as one.
+const SETTLE_DELAY: Duration = Duration::from_millis(500);
+
+/// Discord accepts every update but quietly ignores some that come too soon
+/// after the last one, which left the card without its progress bar until the
+/// next refresh. An update sent this soon after the previous one is sent
+/// again once this much time has passed.
+const CONFIRM_DELAY: Duration = Duration::from_secs(20);
+
+/// Decides when the presence goes out to Discord next.
+#[derive(Debug, Default)]
+struct SendSchedule {
+    /// When the presence last reached Discord.
+    last_sent: Option<Instant>,
+    /// When to send next; None until something needs sending.
+    next: Option<Instant>,
+}
+
+impl SendSchedule {
+    /// The presence changed: send it once the burst has settled.
+    fn on_change(&mut self, now: Instant) {
+        self.next = Some(now + SETTLE_DELAY);
+    }
+
+    /// The presence reached Discord. A send that followed the previous one
+    /// closely is repeated, in case Discord ignored it; otherwise the next
+    /// send is the regular refresh.
+    fn on_sent(&mut self, now: Instant) {
+        let close_to_previous = self
+            .last_sent
+            .is_some_and(|prev| now.saturating_duration_since(prev) < CONFIRM_DELAY);
+        self.last_sent = Some(now);
+        self.next = Some(
+            now + if close_to_previous {
+                CONFIRM_DELAY
+            } else {
+                REFRESH_INTERVAL
+            },
+        );
+    }
+
+    /// Discord could not be reached; look for it again later.
+    fn on_failed(&mut self, now: Instant) {
+        self.next = Some(now + RETRY_INTERVAL);
+    }
+
+    fn is_due(&self, now: Instant) -> bool {
+        self.next.is_some_and(|next| now >= next)
+    }
+
+    fn time_left(&self, now: Instant) -> Duration {
+        self.next
+            .map_or(RETRY_INTERVAL, |next| next.saturating_duration_since(now))
+    }
+}
+
 /// How long a paused song stays on the Discord profile. Without a limit a song
 /// left paused overnight showed as listened to for hours; after this the
 /// activity is removed, and it comes back as soon as playback resumes.
@@ -328,8 +386,7 @@ fn clear(connection: &mut Option<Connection>) {
 fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
     let mut connection: Option<Connection> = None;
     let mut presence: Option<Presence> = None;
-    // When the current presence last reached Discord; None until it has.
-    let mut last_sent: Option<Instant> = None;
+    let mut schedule = SendSchedule::default();
     let mut paused = PauseClock::default();
 
     loop {
@@ -337,18 +394,22 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
         // thread sleeps until the next command instead of waking every 15 s.
         // That includes a paused song already taken off Discord.
         let command = if presence.is_some() && !paused.hidden {
+            let now = Instant::now();
             let wait = paused
-                .time_left(Instant::now())
-                .map_or(RETRY_INTERVAL, |left| left.min(RETRY_INTERVAL));
+                .time_left(now)
+                .map_or(schedule.time_left(now), |left| {
+                    left.min(schedule.time_left(now))
+                });
             receiver.recv_timeout(wait)
         } else {
             receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
         match command {
             Ok(DiscordCommand::SetActivity(payload)) => {
-                paused.on_activity(payload.is_playing, Instant::now());
+                let now = Instant::now();
+                paused.on_activity(payload.is_playing, now);
                 presence = Some(Presence::new(payload, unix_now()));
-                last_sent = None;
+                schedule.on_change(now);
             }
             Ok(DiscordCommand::ClearActivity) => {
                 presence = None;
@@ -371,11 +432,13 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
             clear(&mut connection);
             continue;
         }
-        if last_sent.is_some_and(|sent| sent.elapsed() < REFRESH_INTERVAL) {
+        if !schedule.is_due(Instant::now()) {
             continue;
         }
         if deliver(&mut connection, current) {
-            last_sent = Some(Instant::now());
+            schedule.on_sent(Instant::now());
+        } else {
+            schedule.on_failed(Instant::now());
         }
     }
 
@@ -502,6 +565,45 @@ mod tests {
             assert!(json["assets"].get("large_text").is_none_or(|v| v.is_null()));
             assert_eq!(json["assets"]["large_url"], LATEST_RELEASE_URL);
         }
+    }
+
+    #[test]
+    fn a_burst_of_changes_is_sent_once_it_settles() {
+        let start = Instant::now();
+        let mut schedule = SendSchedule::default();
+        schedule.on_change(start);
+        schedule.on_change(start + Duration::from_millis(300));
+        assert!(!schedule.is_due(start + Duration::from_millis(700)));
+        assert!(schedule.is_due(start + Duration::from_millis(800)));
+    }
+
+    #[test]
+    fn a_send_soon_after_the_last_is_confirmed_later() {
+        let start = Instant::now();
+        let mut schedule = SendSchedule::default();
+        schedule.on_sent(start);
+        // A lone send just waits for the regular refresh.
+        assert_eq!(schedule.time_left(start), REFRESH_INTERVAL);
+
+        // The song's length arrives right after; Discord may ignore that send.
+        let second = start + Duration::from_secs(2);
+        schedule.on_change(second);
+        schedule.on_sent(second + SETTLE_DELAY);
+        assert_eq!(schedule.time_left(second + SETTLE_DELAY), CONFIRM_DELAY);
+
+        // The confirmation itself is far enough apart to end the chain.
+        let confirm = second + SETTLE_DELAY + CONFIRM_DELAY;
+        assert!(schedule.is_due(confirm));
+        schedule.on_sent(confirm);
+        assert_eq!(schedule.time_left(confirm), REFRESH_INTERVAL);
+    }
+
+    #[test]
+    fn unreachable_discord_is_retried() {
+        let start = Instant::now();
+        let mut schedule = SendSchedule::default();
+        schedule.on_failed(start);
+        assert_eq!(schedule.time_left(start), RETRY_INTERVAL);
     }
 
     #[test]
