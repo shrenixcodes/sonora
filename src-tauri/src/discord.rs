@@ -86,7 +86,7 @@ impl SendSchedule {
 /// How long a paused song stays on the Discord profile. Without a limit a song
 /// left paused overnight showed as listened to for hours; after this the
 /// activity is removed, and it comes back as soon as playback resumes.
-const PAUSED_TIMEOUT: Duration = Duration::from_secs(4 * 60);
+const PAUSED_TIMEOUT: Duration = Duration::from_secs(70);
 
 /// Tracks how long playback has been paused, so a paused presence can be
 /// taken off Discord after [`PAUSED_TIMEOUT`].
