@@ -7,7 +7,7 @@ All notable changes to Sonora are documented in this file.
 ## [Unreleased]
 
 ### Lyrics
-- The lyrics page has a new look. Text is larger and fills its side of the window, the line being sung is solid white, and the other lines fade the further away they are. First and last lines can now sit in the middle too.
+- The lyrics page has a new look. Text is larger and fills its side of the window, the line being sung is solid white, and the other lines are smaller and softer but still easy to read. The scroll bar is hidden. First and last lines can now sit in the middle too.
 - "Sync to lyrics" is now a small round sync button on the right, clear of the words. While you scroll, every line is equally readable.
 - Opening the page mid-song goes straight to the current line instead of showing the start of the lyrics until the next line.
 

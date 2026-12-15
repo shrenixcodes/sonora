@@ -289,6 +289,7 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: none;
   /* Starts a little early so the current line's glow is not cut off. */
   margin-left: -28px;
   padding: var(--space-6) 0;
@@ -323,8 +324,8 @@
 /* Lines fade the further they are from the one playing (--line-distance, 0–5).
    No blur: over the moving background it would be redone every frame. */
 .lyrics__line--synced {
-  color: rgba(255, 255, 255, calc(0.36 - 0.045 * var(--line-distance, 5)));
-  transform: scale(0.9);
+  color: rgba(255, 255, 255, calc(0.52 - 0.035 * var(--line-distance, 5)));
+  transform: scale(0.84);
   transform-origin: left center;
   transition: color var(--duration-slow) var(--ease-out),
               transform var(--duration-slow) var(--ease-out);
@@ -333,11 +334,11 @@
 
 /* Scrolled away to read: every line is equally readable. */
 .lyrics--browsing .lyrics__line--synced {
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .lyrics__line--synced:hover {
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .lyrics__line--synced.lyrics__line--active {
