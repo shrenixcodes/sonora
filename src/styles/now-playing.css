@@ -17,19 +17,19 @@
   overflow: hidden;
   animation: fadeIn var(--duration-normal) var(--ease-out);
   /* Lyrics scale with their column (cqi), so they fill it at any window size. */
-  --lyrics-font-size: clamp(1.5rem, 7cqi, 2.75rem);
+  --lyrics-font-size: clamp(1.5rem, 5.9cqi, 3.5rem);
 }
 
 .now-playing[data-lyrics-size="sm"] {
-  --lyrics-font-size: clamp(1.125rem, 5cqi, 2rem);
+  --lyrics-font-size: clamp(1.125rem, 4.5cqi, 2.5rem);
 }
 
 .now-playing[data-lyrics-size="md"] {
-  --lyrics-font-size: clamp(1.5rem, 7cqi, 2.75rem);
+  --lyrics-font-size: clamp(1.5rem, 5.9cqi, 3.5rem);
 }
 
 .now-playing[data-lyrics-size="lg"] {
-  --lyrics-font-size: clamp(1.875rem, 9.2cqi, 3.625rem);
+  --lyrics-font-size: clamp(1.875rem, 7.6cqi, 4.5rem);
 }
 
 .now-playing__canvas {
@@ -185,8 +185,9 @@
 .now-playing__body {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
-  gap: var(--space-10);
+  /* The lyrics get most of the width; the artwork only needs its own size. */
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.8fr);
+  gap: var(--space-8);
   align-items: center;
   min-height: 0;
   container-type: size;
@@ -288,7 +289,9 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: var(--space-6) var(--space-4);
+  /* Starts a little early so the current line's glow is not cut off. */
+  margin-left: -28px;
+  padding: var(--space-6) 0;
   mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
   position: relative;
@@ -299,7 +302,7 @@
   flex-direction: column;
   gap: calc(var(--lyrics-font-size) * 0.55);
   /* The right gutter keeps the sync button off the words. */
-  padding: var(--space-12) 56px var(--space-12) var(--space-1);
+  padding: var(--space-12) 48px var(--space-12) 28px;
 }
 
 /* Room above and below, so the first and last lines can sit in the middle too. */
@@ -312,7 +315,7 @@
   font-weight: var(--weight-bold);
   letter-spacing: -0.02em;
   line-height: 1.2;
-  text-wrap: balance;
+  text-wrap: pretty;
   color: rgba(255, 255, 255, 0.8);
   user-select: none;
 }
@@ -321,7 +324,7 @@
    No blur: over the moving background it would be redone every frame. */
 .lyrics__line--synced {
   color: rgba(255, 255, 255, calc(0.36 - 0.045 * var(--line-distance, 5)));
-  transform: scale(0.82);
+  transform: scale(0.9);
   transform-origin: left center;
   transition: color var(--duration-slow) var(--ease-out),
               transform var(--duration-slow) var(--ease-out);
