@@ -17,19 +17,19 @@
   overflow: hidden;
   animation: fadeIn var(--duration-normal) var(--ease-out);
   /* Lyrics scale with their column (cqi), so they fill it at any window size. */
-  --lyrics-font-size: clamp(1.5rem, 6.8cqi, 2.5rem);
+  --lyrics-font-size: clamp(1.5rem, 7cqi, 2.75rem);
 }
 
 .now-playing[data-lyrics-size="sm"] {
-  --lyrics-font-size: clamp(1.125rem, 4.2cqi, 1.75rem);
+  --lyrics-font-size: clamp(1.125rem, 5cqi, 2rem);
 }
 
 .now-playing[data-lyrics-size="md"] {
-  --lyrics-font-size: clamp(1.5rem, 6.8cqi, 2.5rem);
+  --lyrics-font-size: clamp(1.5rem, 7cqi, 2.75rem);
 }
 
 .now-playing[data-lyrics-size="lg"] {
-  --lyrics-font-size: clamp(1.875rem, 8.2cqi, 3.25rem);
+  --lyrics-font-size: clamp(1.875rem, 9.2cqi, 3.625rem);
 }
 
 .now-playing__canvas {
@@ -297,7 +297,7 @@
 .lyrics__list {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--lyrics-font-size) * 0.7);
+  gap: calc(var(--lyrics-font-size) * 0.55);
   /* The right gutter keeps the sync button off the words. */
   padding: var(--space-12) 56px var(--space-12) var(--space-1);
 }
@@ -320,8 +320,8 @@
 /* Lines fade the further they are from the one playing (--line-distance, 0–5).
    No blur: over the moving background it would be redone every frame. */
 .lyrics__line--synced {
-  color: rgba(255, 255, 255, calc(0.5 - 0.07 * var(--line-distance, 5)));
-  transform: scale(0.94);
+  color: rgba(255, 255, 255, calc(0.36 - 0.045 * var(--line-distance, 5)));
+  transform: scale(0.82);
   transform-origin: left center;
   transition: color var(--duration-slow) var(--ease-out),
               transform var(--duration-slow) var(--ease-out);
@@ -340,6 +340,7 @@
 .lyrics__line--synced.lyrics__line--active {
   color: #fff;
   transform: none;
+  text-shadow: 0 0 32px rgba(255, 255, 255, 0.28);
 }
 
 /* A round button in the right gutter, above the fade at the bottom edge. */
@@ -489,7 +490,7 @@ html[data-immersive] .now-playing {
   width: var(--frame-w);
   height: var(--frame-h);
   z-index: var(--z-modal);
-  --lyrics-font-size: clamp(1.875rem, 6.4cqi, 3.5rem);
+  --lyrics-font-size: clamp(1.875rem, 7.2cqi, 4rem);
 }
 
 html[data-immersive] .titlebar,
@@ -552,15 +553,15 @@ html[data-immersive] .now-playing__artist {
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="sm"] {
-  --lyrics-font-size: clamp(1.5rem, 4.6.8cqi, 2.5rem);
+  --lyrics-font-size: clamp(1.5rem, 5.2cqi, 2.875rem);
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="md"] {
-  --lyrics-font-size: clamp(1.875rem, 6.4cqi, 3.5rem);
+  --lyrics-font-size: clamp(1.875rem, 7.2cqi, 4rem);
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="lg"] {
-  --lyrics-font-size: clamp(2.25rem, 8cqi, 4.5rem);
+  --lyrics-font-size: clamp(2.25rem, 8.8cqi, 5rem);
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="off"] .now-playing__left {
