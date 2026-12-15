@@ -302,8 +302,9 @@
   display: flex;
   flex-direction: column;
   gap: calc(var(--lyrics-font-size) * 0.4);
-  /* The right gutter keeps the sync button off the words. */
-  padding: var(--space-12) 48px var(--space-12) 28px;
+  /* The right gutter keeps the sync button off the words, and leaves room for
+     the current line, which is drawn 5% larger. */
+  padding: var(--space-12) max(48px, 5cqi) var(--space-12) 28px;
 }
 
 /* Room above and below, so the first and last lines can sit in the middle too. */
@@ -343,7 +344,7 @@
 
 .lyrics__line--synced.lyrics__line--active {
   color: #fff;
-  transform: none;
+  transform: scale(1.05);
   text-shadow: 0 0 32px rgba(255, 255, 255, 0.28);
 }
 
