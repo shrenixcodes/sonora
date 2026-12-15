@@ -301,7 +301,7 @@
 .lyrics__list {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--lyrics-font-size) * 0.55);
+  gap: calc(var(--lyrics-font-size) * 0.4);
   /* The right gutter keeps the sync button off the words. */
   padding: var(--space-12) 48px var(--space-12) 28px;
 }
@@ -325,7 +325,7 @@
    No blur: over the moving background it would be redone every frame. */
 .lyrics__line--synced {
   color: rgba(255, 255, 255, calc(0.52 - 0.035 * var(--line-distance, 5)));
-  transform: scale(0.84);
+  transform: scale(0.7);
   transform-origin: left center;
   transition: color var(--duration-slow) var(--ease-out),
               transform var(--duration-slow) var(--ease-out);
