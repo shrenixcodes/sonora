@@ -17,19 +17,19 @@
   overflow: hidden;
   animation: fadeIn var(--duration-normal) var(--ease-out);
   /* Lyrics scale with their column (cqi), so they fill it at any window size. */
-  --lyrics-font-size: clamp(1.5rem, 5.9cqi, 3.5rem);
+  --lyrics-font-size: clamp(1.5rem, 6.8cqi, 3.5rem);
 }
 
 .now-playing[data-lyrics-size="sm"] {
-  --lyrics-font-size: clamp(1.125rem, 4.5cqi, 2.5rem);
+  --lyrics-font-size: clamp(1.125rem, 5.1cqi, 2.5rem);
 }
 
 .now-playing[data-lyrics-size="md"] {
-  --lyrics-font-size: clamp(1.5rem, 5.9cqi, 3.5rem);
+  --lyrics-font-size: clamp(1.5rem, 6.8cqi, 3.5rem);
 }
 
 .now-playing[data-lyrics-size="lg"] {
-  --lyrics-font-size: clamp(1.875rem, 7.6cqi, 4.5rem);
+  --lyrics-font-size: clamp(1.875rem, 8.6cqi, 4.5rem);
 }
 
 .now-playing__canvas {
@@ -185,8 +185,8 @@
 .now-playing__body {
   flex: 1;
   display: grid;
-  /* The lyrics get most of the width; the artwork only needs its own size. */
-  grid-template-columns: minmax(220px, 1fr) minmax(0, 1.8fr);
+  /* Two equal halves: the lyrics start in the middle of the page. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-8);
   align-items: center;
   min-height: 0;
@@ -201,15 +201,15 @@
   align-items: center;
   text-align: center;
   width: 100%;
-  max-width: 440px;
+  max-width: 500px;
   margin: 0 auto;
 }
 
 .now-playing__art-wrapper {
   width: 100%;
   aspect-ratio: 1;
-  max-width: min(380px, calc(var(--frame-h) * 0.46));
-  max-width: min(380px, calc(100cqh - 130px));
+  max-width: min(500px, calc(var(--frame-h) * 0.46));
+  max-width: min(500px, calc(100cqh - 130px));
   border-radius: var(--radius-2xl);
   overflow: hidden;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -456,8 +456,8 @@
 }
 
 .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
-  max-width: min(440px, calc(var(--frame-h) * 0.56));
-  max-width: min(440px, calc(100cqh - 120px));
+  max-width: min(520px, calc(var(--frame-h) * 0.56));
+  max-width: min(520px, calc(100cqh - 120px));
 }
 
 .now-playing[data-lyrics-size="off"] .now-playing__info {
@@ -540,12 +540,13 @@ html[data-immersive] .now-playing__body {
 }
 
 html[data-immersive] .now-playing__left {
-  max-width: 520px;
+  max-width: 600px;
 }
 
+/* Artwork is stored at 544 px; larger than that it would look soft. */
 html[data-immersive] .now-playing__art-wrapper {
-  max-width: min(440px, calc(var(--frame-h) * 0.44));
-  max-width: min(440px, calc(100cqh - 150px));
+  max-width: min(544px, calc(var(--frame-h) * 0.44));
+  max-width: min(544px, calc(100cqh - 150px));
 }
 
 html[data-immersive] .now-playing__title {
@@ -569,10 +570,10 @@ html[data-immersive] .now-playing[data-lyrics-size="lg"] {
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="off"] .now-playing__left {
-  max-width: 600px;
+  max-width: 640px;
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
-  max-width: min(520px, calc(var(--frame-h) * 0.56));
-  max-width: min(520px, calc(100cqh - 150px));
+  max-width: min(544px, calc(var(--frame-h) * 0.56));
+  max-width: min(544px, calc(100cqh - 150px));
 }
