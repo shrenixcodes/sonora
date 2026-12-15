@@ -16,19 +16,20 @@
   background: var(--color-bg);
   overflow: hidden;
   animation: fadeIn var(--duration-normal) var(--ease-out);
-  --lyrics-font-size: var(--text-2xl);
+  /* Lyrics scale with their column (cqi), so they fill it at any window size. */
+  --lyrics-font-size: clamp(1.5rem, 6.8cqi, 2.5rem);
 }
 
 .now-playing[data-lyrics-size="sm"] {
-  --lyrics-font-size: var(--text-lg);
+  --lyrics-font-size: clamp(1.125rem, 4.2cqi, 1.75rem);
 }
 
 .now-playing[data-lyrics-size="md"] {
-  --lyrics-font-size: var(--text-2xl);
+  --lyrics-font-size: clamp(1.5rem, 6.8cqi, 2.5rem);
 }
 
 .now-playing[data-lyrics-size="lg"] {
-  --lyrics-font-size: var(--text-3xl);
+  --lyrics-font-size: clamp(1.875rem, 8.2cqi, 3.25rem);
 }
 
 .now-playing__canvas {
@@ -283,6 +284,7 @@
   /* Fill the row rather than sitting in a fixed band: fullscreen is where
      the lyrics are meant to be read, and a cap wasted most of the screen. */
   align-self: stretch;
+  container-type: inline-size;
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
@@ -295,72 +297,83 @@
 .lyrics__list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-12) var(--space-8) var(--space-12) var(--space-1);
+  gap: calc(var(--lyrics-font-size) * 0.7);
+  /* The right gutter keeps the sync button off the words. */
+  padding: var(--space-12) 56px var(--space-12) var(--space-1);
+}
+
+/* Room above and below, so the first and last lines can sit in the middle too. */
+.lyrics__list--synced {
+  padding-block: 40cqh;
 }
 
 .lyrics__line {
   font-size: var(--lyrics-font-size, var(--text-2xl));
   font-weight: var(--weight-bold);
-  color: rgba(255, 255, 255, 0.25);
-  transform-origin: left center;
-  transition: color var(--duration-normal) var(--ease-out),
-              transform var(--duration-normal) var(--ease-spring),
-              font-size var(--duration-fast) var(--ease-out);
-  cursor: pointer;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  text-wrap: balance;
+  color: rgba(255, 255, 255, 0.8);
   user-select: none;
-  line-height: 1.4;
 }
 
+/* Lines fade the further they are from the one playing (--line-distance, 0–5).
+   No blur: over the moving background it would be redone every frame. */
+.lyrics__line--synced {
+  color: rgba(255, 255, 255, calc(0.5 - 0.07 * var(--line-distance, 5)));
+  transform: scale(0.94);
+  transform-origin: left center;
+  transition: color var(--duration-slow) var(--ease-out),
+              transform var(--duration-slow) var(--ease-out);
+  cursor: pointer;
+}
+
+/* Scrolled away to read: every line is equally readable. */
+.lyrics--browsing .lyrics__line--synced {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.lyrics__line--synced:hover {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.lyrics__line--synced.lyrics__line--active {
+  color: #fff;
+  transform: none;
+}
+
+/* A round button in the right gutter, above the fade at the bottom edge. */
 .lyrics__scroll-lock {
   position: sticky;
-  bottom: var(--space-4);
-  left: 50%;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-full);
-  background: rgba(23, 21, 28, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  color: var(--color-text);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  cursor: pointer;
+  bottom: 16%;
   z-index: 10;
-  transition: all var(--duration-fast) var(--ease-out);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  /* Takes no room in the list, so showing it does not move the lyrics. */
+  margin: -40px 0 0 auto;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--color-text);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
   animation: fadeIn var(--duration-fast) var(--ease-out);
 }
 
+.lyrics__scroll-lock svg {
+  width: 18px;
+  height: 18px;
+}
+
 .lyrics__scroll-lock:hover {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-  transform: translateX(-50%) scale(1.04);
+  background: rgba(255, 255, 255, 0.24);
 }
 
-.lyrics__scroll-lock-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  box-shadow: 0 0 8px var(--color-accent);
-}
-
-.lyrics__line:hover {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.lyrics__line--active {
-  color: var(--color-text);
-  transform: scale(1.04) translateX(6px);
-  text-shadow: 0 0 24px color-mix(in oklab, var(--color-accent) 45%, transparent);
-}
-
-.lyrics__line--passed {
-  color: rgba(255, 255, 255, 0.4);
+.lyrics__scroll-lock:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 /* ── Instrumental break: dots that fill across the pause ── */
@@ -405,7 +418,8 @@
     animation: none;
   }
 
-  .lyrics__pause-dot {
+  .lyrics__pause-dot,
+  .lyrics__line--synced {
     transition: none;
   }
 }
@@ -475,7 +489,7 @@ html[data-immersive] .now-playing {
   width: var(--frame-w);
   height: var(--frame-h);
   z-index: var(--z-modal);
-  --lyrics-font-size: var(--text-3xl);
+  --lyrics-font-size: clamp(1.875rem, 6.4cqi, 3.5rem);
 }
 
 html[data-immersive] .titlebar,
@@ -538,15 +552,15 @@ html[data-immersive] .now-playing__artist {
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="sm"] {
-  --lyrics-font-size: var(--text-2xl);
+  --lyrics-font-size: clamp(1.5rem, 4.6.8cqi, 2.5rem);
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="md"] {
-  --lyrics-font-size: var(--text-3xl);
+  --lyrics-font-size: clamp(1.875rem, 6.4cqi, 3.5rem);
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="lg"] {
-  --lyrics-font-size: var(--text-4xl);
+  --lyrics-font-size: clamp(2.25rem, 8cqi, 4.5rem);
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="off"] .now-playing__left {

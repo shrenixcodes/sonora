@@ -110,6 +110,40 @@ describe("LyricsController auto-scroll lock", () => {
   });
 });
 
+describe("LyricsController line fading", () => {
+  it("marks each line with its distance from the one playing", () => {
+    const container = document.createElement("div");
+    const controller = new LyricsController();
+    controller.bindContainer(container);
+    controller.setLyrics(parseLrc("[00:01.00]A\n[00:02.00]B\n[00:03.00]C\n[00:04.00]D"));
+    const distances = () =>
+      Array.from(container.querySelectorAll<HTMLElement>(".lyrics__line"), (line) =>
+        line.style.getPropertyValue("--line-distance"),
+      );
+
+    controller.updateTime(1);
+    expect(distances()).toEqual(["0", "1", "2", "3"]);
+    controller.updateTime(3);
+    expect(distances()).toEqual(["2", "1", "0", "1"]);
+    controller.destroy();
+  });
+
+  it("stops fading lines while the user scrolls, until they sync again", () => {
+    vi.useFakeTimers();
+    const container = document.createElement("div");
+    const controller = new LyricsController();
+    controller.bindContainer(container);
+    controller.setLyrics(parseLrc("[00:01.00]A\n[00:02.00]B"));
+
+    container.dispatchEvent(new Event("wheel"));
+    expect(container.classList.contains("lyrics--browsing")).toBe(true);
+    container.querySelector<HTMLButtonElement>(".lyrics__scroll-lock")?.click();
+    expect(container.classList.contains("lyrics--browsing")).toBe(false);
+    controller.destroy();
+    vi.useRealTimers();
+  });
+});
+
 describe("LyricsService lookups", () => {
   const song = (id: string): Track => ({ id, title: `Title ${id}`, artist: "Artist", duration: 180, artworkUrl: "" });
   const reply = (status: number, body: unknown = null) => ({ ok: status >= 200 && status < 300, status, json: async () => body });

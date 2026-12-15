@@ -6,6 +6,7 @@
  * auto-scroll without fighting user manual scrolling.
  */
 
+import { icons } from "@/icons";
 import type { LyricsLine, LyricsData } from "@/types/music";
 
 export function parseLrc(lrcText: string, trackId = ""): LyricsData {
@@ -56,6 +57,8 @@ const LINE_LEAD_MS = 200;
 const PAUSE_DOTS = 3;
 /** A first line starting this late gets an intro break before it, so a long intro is not a blank screen. */
 const INTRO_BREAK_MIN_MS = 5000;
+/** Lines fade with distance from the one playing; past this many they all look the same. */
+const MAX_LINE_DISTANCE = 5;
 
 /** A synced line with no words, or only music notes, marks an instrumental break. */
 export function isPauseLine(text: string): boolean {
@@ -155,17 +158,19 @@ export class LyricsController {
     const indicator = document.createElement("button");
     indicator.className = "lyrics__scroll-lock";
     indicator.type = "button";
-    indicator.setAttribute("aria-label", "Auto-scroll paused. Click to sync with lyrics.");
-    indicator.innerHTML = `<span class="lyrics__scroll-lock-dot"></span><span>Sync to lyrics</span>`;
+    indicator.title = "Sync";
+    indicator.innerHTML = `${icons.sync}<span class="visually-hidden">Sync to lyrics</span>`;
     indicator.addEventListener("click", (e) => {
       e.stopPropagation();
       this.resumeAutoScroll();
     });
     this.scrollLockIndicator = indicator;
     this.container.appendChild(indicator);
+    this.container.classList.add("lyrics--browsing");
   }
 
   private hideScrollLockIndicator(): void {
+    this.container?.classList.remove("lyrics--browsing");
     if (this.scrollLockIndicator) {
       this.scrollLockIndicator.remove();
       this.scrollLockIndicator = null;
@@ -230,6 +235,7 @@ export class LyricsController {
 
     const wrapper = document.createElement("div");
     wrapper.className = "lyrics__list";
+    wrapper.classList.toggle("lyrics__list--synced", this.data.isSynced);
 
     this.data.lines.forEach((line, index) => {
       const p = document.createElement("p");
@@ -266,7 +272,10 @@ export class LyricsController {
     if (!this.container) return;
     const lineElements = this.container.querySelectorAll(".lyrics__line");
 
+    const current = Math.max(0, this.activeIndex);
     lineElements.forEach((el, idx) => {
+      const distance = Math.min(MAX_LINE_DISTANCE, Math.abs(idx - current));
+      (el as HTMLElement).style.setProperty("--line-distance", String(distance));
       // Breaks already played stay full; ones still ahead stay empty.
       if (idx !== this.activeIndex && el.classList.contains("lyrics__line--pause")) {
         (el as HTMLElement).style.setProperty("--pause-progress", idx < this.activeIndex ? "1" : "0");

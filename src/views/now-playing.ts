@@ -399,6 +399,9 @@ export function renderNowPlaying(container: HTMLElement): void {
 
   container.appendChild(nowPlayingRoot);
   const wasConnected = nowPlayingRoot.isConnected;
+  // Lines cannot be scrolled to until they are on the page; without this,
+  // opening mid-song showed the first lines until the next one was sung.
+  lyricsController.resumeAutoScroll();
 
   // ── Subscriptions ───────────────────────────────────────
   const unsubs: Array<() => void> = [];
