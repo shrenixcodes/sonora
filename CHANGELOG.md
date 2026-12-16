@@ -19,6 +19,9 @@ All notable changes to Sonora are documented in this file.
 - Opening the page mid-song goes straight to the current line instead of showing the start of the lyrics until the next line.
 - The last song's lyrics no longer stay up, moving along with the new song, until the new ones arrive. They are taken down at once, and "Loading lyrics…" shows if the new ones take a moment.
 
+### Library
+- The Playlists, Albums and Artists tabs show your whole YouTube Music library. Only the first page was loaded before, about 25 of each. The rest now appears as it arrives.
+
 ### Discord
 - A paused song no longer stays on your Discord profile for hours. After 70 seconds paused the activity is removed, and it comes back as soon as you press play. While it is hidden Sonora stops checking in with Discord altogether.
 - After a song change the card could show only a running clock, without the progress bar, for up to a minute. Discord quietly ignores updates sent too close together, so Sonora now sends a song change as a single update and confirms it once more shortly after.

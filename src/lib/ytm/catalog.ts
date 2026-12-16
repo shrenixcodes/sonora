@@ -63,6 +63,12 @@ export interface TrackList {
   complete: boolean;
 }
 
+export interface LibraryOptions<T> {
+  refresh?: boolean;
+  /** Called with each page after the first as it arrives; the call itself then resolves with the first. */
+  onMore?: (more: T[]) => void;
+}
+
 export interface SearchResults {
   filter: SearchFilter;
   tracks?: Track[];
@@ -427,36 +433,38 @@ export class Catalog {
   }
 
   /** Playlists saved in the signed-in user's library. */
-  async getLibraryPlaylists(options: { refresh?: boolean } = {}): Promise<LibraryPlaylist[]> {
-    const items = await this.cachedLibrary(
-      "libraryPlaylists",
-      async () => parseLibraryPlaylists(await this.fetch({ kind: "libraryPlaylists" })),
-      undefined,
-      options.refresh,
-    );
-    return [...items];
+  getLibraryPlaylists(options: LibraryOptions<LibraryPlaylist> = {}): Promise<LibraryPlaylist[]> {
+    return this.libraryCards("libraryPlaylists", parseLibraryPlaylists, options);
   }
 
   /** Albums saved in the signed-in user's library. */
-  async getLibraryAlbums(options: { refresh?: boolean } = {}): Promise<LibraryPlaylist[]> {
-    const items = await this.cachedLibrary(
-      "libraryAlbums",
-      async () => parseLibraryAlbums(await this.fetch({ kind: "libraryAlbums" })),
-      undefined,
-      options.refresh,
-    );
-    return [...items];
+  getLibraryAlbums(options: LibraryOptions<LibraryPlaylist> = {}): Promise<LibraryPlaylist[]> {
+    return this.libraryCards("libraryAlbums", parseLibraryAlbums, options);
   }
 
   /** Artists in the signed-in user's library. */
-  async getLibraryArtists(options: { refresh?: boolean } = {}): Promise<LibraryArtist[]> {
-    const items = await this.cachedLibrary(
-      "libraryArtists",
-      async () => parseLibraryArtists(await this.fetch({ kind: "libraryArtists" })),
-      undefined,
-      options.refresh,
-    );
-    return [...items];
+  getLibraryArtists(options: LibraryOptions<LibraryArtist> = {}): Promise<LibraryArtist[]> {
+    return this.libraryCards("libraryArtists", parseLibraryArtists, options);
+  }
+
+  /** One kind of saved card. YouTube Music sends about 25 of them at a time. */
+  private async libraryCards<T extends { id?: string; title: string }>(
+    kind: "libraryPlaylists" | "libraryAlbums" | "libraryArtists",
+    parse: (response: unknown) => T[],
+    { refresh = false, onMore }: LibraryOptions<T>,
+  ): Promise<T[]> {
+    const cached = refresh ? undefined : this.recentLibrary<T[]>(kind);
+    if (cached) return [...cached];
+
+    const epoch = this.cacheEpoch;
+    const response = await this.fetch({ kind });
+    const first = parse(response);
+    const all = this.followPages(response, first, parse, (item) => item.id ?? item.title, onMore).then((list) => {
+      // A list that stopped partway is not cached, so the next visit tries again.
+      if (list.complete && epoch === this.cacheEpoch) this.library.set(kind, { value: list.items, at: this.now() });
+      return list.items;
+    });
+    return onMore ? first : all;
   }
 
   /**
@@ -501,12 +509,8 @@ export class Catalog {
     shouldCache: (value: T) => boolean = () => true,
     refresh = false,
   ): Promise<T> {
-    if (!refresh) {
-      const cached = this.library.get(key);
-      if (cached && this.now() - cached.at < LIBRARY_TTL_MS) {
-        return cached.value as T;
-      }
-    }
+    const cached = refresh ? undefined : this.recentLibrary<T>(key);
+    if (cached !== undefined) return cached;
     const epoch = this.cacheEpoch;
     const value = await load();
     if (epoch === this.cacheEpoch && shouldCache(value)) {
@@ -515,35 +519,52 @@ export class Catalog {
     return value;
   }
 
+  /** What a library tab loaded within the last couple of minutes. */
+  private recentLibrary<T>(key: string): T | undefined {
+    const cached = this.library.get(key);
+    return cached && this.now() - cached.at < LIBRARY_TTL_MS ? (cached.value as T) : undefined;
+  }
+
   private async fetchTrackList(request: CatalogRequest): Promise<TrackList> {
     const response = await this.fetch(request);
     return this.fetchRemainingPages(response, dedupeById(parsePlaylistTracks(response)));
   }
 
-  /** Follows a list's continuation pages, reporting each page's new songs to `onMore`. */
   private async fetchRemainingPages(
     response: unknown,
     first: Track[],
     onMore?: (more: Track[]) => void,
   ): Promise<TrackList> {
-    const tracks = [...first];
-    const seen = new Set(first.map((t) => t.id));
+    const { items, complete } = await this.followPages(response, first, parsePlaylistTracks, (t) => t.id, onMore);
+    return { tracks: items, complete };
+  }
+
+  /** Follows a list's continuation pages, reporting what is new on each to `onMore`. */
+  private async followPages<T>(
+    response: unknown,
+    first: T[],
+    parse: (response: unknown) => T[],
+    keyOf: (item: T) => string,
+    onMore?: (more: T[]) => void,
+  ): Promise<{ items: T[]; complete: boolean }> {
+    const items = [...first];
+    const seen = new Set(first.map(keyOf));
     for (let page = 1; page < MAX_LIST_PAGES; page++) {
       const token = parseContinuation(response);
-      if (!token) return { tracks, complete: true };
+      if (!token) return { items, complete: true };
       try {
         response = await this.fetch({ kind: "continuation", token });
       } catch (err) {
         // Keep the pages that arrived rather than losing the whole list.
-        console.warn(`[catalog] a list stopped loading after ${tracks.length} songs:`, err);
-        return { tracks, complete: false };
+        console.warn(`[catalog] a list stopped loading after ${items.length} items:`, err);
+        return { items, complete: false };
       }
-      const more = parsePlaylistTracks(response).filter((t) => !seen.has(t.id) && (seen.add(t.id), true));
-      if (more.length === 0) return { tracks, complete: true };
-      tracks.push(...more);
+      const more = parse(response).filter((item) => !seen.has(keyOf(item)) && (seen.add(keyOf(item)), true));
+      if (more.length === 0) return { items, complete: true };
+      items.push(...more);
       onMore?.(more);
     }
-    return { tracks, complete: !parseContinuation(response) };
+    return { items, complete: !parseContinuation(response) };
   }
 
   private fetch(request: CatalogRequest): Promise<unknown> {

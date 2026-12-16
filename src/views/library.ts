@@ -601,22 +601,22 @@ function renderPlaylists(container: HTMLElement): void {
 }
 
 function loadYtmPlaylists(host: HTMLElement, onResolved?: (hasItems: boolean) => void): void {
-  loadYtmCards(
+  loadYtmCards<LibraryPlaylist>(
     host,
     "playlists",
     "From YouTube Music",
-    () => catalog.getLibraryPlaylists(),
+    (onMore) => catalog.getLibraryPlaylists({ onMore }),
     (item) => createYtmPlaylistCard(item, "playlist"),
     onResolved,
   );
 }
 
-/** Loads one kind of library item from YouTube Music into `host` as a card grid. */
+/** Loads one kind of library item from YouTube Music into `host` as a card grid, page by page. */
 function loadYtmCards<T>(
   host: HTMLElement,
   what: string,
   heading: string | null,
-  load: () => Promise<T[]>,
+  load: (onMore: (more: T[]) => void) => Promise<T[]>,
   card: (item: T) => HTMLElement,
   onResolved?: (hasItems: boolean) => void,
 ): void {
@@ -639,14 +639,14 @@ function loadYtmCards<T>(
 
   host.setAttribute("aria-busy", "true");
   host.replaceChildren(...title, el("p", { className: "home__hint", text: `Loading your ${what}…` }));
-  load()
+  let grid: HTMLElement | null = null;
+  load((more) => grid?.append(...more.map(card)))
     .then((items) => {
       if (!host.isConnected) return;
+      if (items.length > 0) grid = el("div", { className: "card-grid", children: items.map(card) });
       host.replaceChildren(
         ...title,
-        items.length > 0
-          ? el("div", { className: "card-grid", children: items.map(card) })
-          : el("p", { className: "home__hint", text: `No ${what} saved in your YouTube Music library yet.` }),
+        grid ?? el("p", { className: "home__hint", text: `No ${what} saved in your YouTube Music library yet.` }),
       );
       onResolved?.(items.length > 0);
     })
@@ -675,12 +675,18 @@ function libraryPage(container: HTMLElement, title: string, subtitle: string): H
 
 function renderAlbums(container: HTMLElement): void {
   const body = libraryPage(container, "Albums", "Albums saved in your YouTube Music library");
-  loadYtmCards(body, "albums", null, () => catalog.getLibraryAlbums(), (item) => createYtmPlaylistCard(item, "album"));
+  loadYtmCards<LibraryPlaylist>(
+    body,
+    "albums",
+    null,
+    (onMore) => catalog.getLibraryAlbums({ onMore }),
+    (item) => createYtmPlaylistCard(item, "album"),
+  );
 }
 
 function renderArtists(container: HTMLElement): void {
   const body = libraryPage(container, "Artists", "Artists in your YouTube Music library");
-  loadYtmCards(body, "artists", null, () => catalog.getLibraryArtists(), createArtistCard);
+  loadYtmCards<LibraryArtist>(body, "artists", null, (onMore) => catalog.getLibraryArtists({ onMore }), createArtistCard);
 }
 
 /** Opens the dedicated Artist page when a library artist card is clicked. */
