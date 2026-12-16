@@ -3,6 +3,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 mod audio_devices;
 mod commands;
 mod discord;
+mod page_output;
 mod shared_profile;
 mod updater;
 mod webview_memory;

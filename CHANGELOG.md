@@ -13,6 +13,10 @@ All notable changes to Sonora are documented in this file.
 - The song Sonora opens with has its lyrics and colors right away, instead of "No lyrics available" until Play was pressed. Moving its progress bar before playing works too: the song starts from there.
 - Pressing Play or Shuffle on a long playlist right after opening it plays the whole playlist. Only the songs loaded by then were queued before, about 100. With shuffle, the rest is mixed in as it loads.
 
+### Audio output
+- Earbuds or headphones picked in Sonora are no longer forgotten when they disconnect. The music keeps playing on the default device and returns to them as soon as they are back, also when they were off as Sonora started.
+- Picking an output device moves only Sonora's sound. Sonora used a Windows setting that covers every app built on WebView2, so the sound of those apps could move along with it.
+
 ### Lyrics
 - The lyrics page has a new look. The artwork and the lyrics each get half the window, both are larger, the line being sung is solid white, and the other lines are smaller and softer but still easy to read. The scroll bar is hidden. First and last lines can now sit in the middle too.
 - "Sync to lyrics" is now a small round sync button on the right, clear of the words. While you scroll, every line is equally readable.

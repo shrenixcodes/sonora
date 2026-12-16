@@ -4,6 +4,8 @@
  * Defaults to the system's current desktop output device and lets the user
  * steer only Sonora's audio stream to any connected playback device (wired,
  * wireless, or Bluetooth) without modifying Windows' global default endpoint.
+ * The choice outlives a disconnect: Sonora plays on the default device until
+ * the chosen one is back, then on that again (src-tauri/src/page_output.rs).
  */
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -179,9 +181,11 @@ export class AudioDeviceController extends EventEmitter<AudioOutputEvents> {
     this.attachHardwareListeners();
 
     await this.refresh();
+    // Also when it is switched off right now: Sonora then waits for it.
     const savedId = storage.getSettings().audioOutputDeviceId ?? null;
-    if (savedId && isTauri() && this.state.devices.some((d) => d.id === savedId)) {
-      await this.select(savedId);
+    if (savedId && isTauri() && !(await this.select(savedId))) {
+      // Nobody asked just now, so a device Windows no longer knows is not an error to show.
+      this.setState({ error: null });
     }
   }
 
@@ -281,7 +285,8 @@ export class AudioDeviceController extends EventEmitter<AudioOutputEvents> {
         deviceId: target,
       });
       const devices = snap.devices.length > 0 ? snap.devices : [FALLBACK_OUTPUT_DEVICE];
-      storage.saveSettings({ audioOutputDeviceId: snap.selectedDeviceId });
+      // Windows can give a Bluetooth device a new id when it comes back; one that is off keeps its old one.
+      storage.saveSettings({ audioOutputDeviceId: snap.selectedDeviceId ?? target });
       this.setState({
         devices,
         selectedDeviceId: snap.selectedDeviceId,

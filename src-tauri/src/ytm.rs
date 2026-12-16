@@ -295,10 +295,16 @@ pub fn ytm_report<R: Runtime>(
     }
     log::debug!("ytm state: {state:?}");
 
+    // A page that has just loaded plays on the default device until told otherwise.
+    if matches!(state.reason.as_str(), "ready" | "account") && audio_output.has_choice() {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::audio_devices::resend_choice(&app));
+    }
+
     // This command runs on the main thread, which also drives the interface.
     // The occasional routing re-check snapshots every process and calls into
     // Windows' audio policy, so it runs on its own short-lived thread.
-    if !state.paused && audio_output.claim_tree_scan() {
+    if !state.paused && audio_output.routes_through_windows() && audio_output.claim_tree_scan() {
         let app = app.clone();
         let spawned = std::thread::Builder::new()
             .name("sonora-audio-route".into())

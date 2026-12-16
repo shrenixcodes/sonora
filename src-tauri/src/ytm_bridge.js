@@ -43,6 +43,9 @@
   const MAX_TRACK_META_CACHE = 50;
   const STALL_FALLBACK_MS = 4000;
   const RECOVERY_WINDOW_MS = 8000;
+  const ENGINE_RETRY_MS = 3000;
+  /** What the browser adds to the name Windows gives a Bluetooth or USB device. */
+  const DEVICE_NOTE = /^ \((?:Bluetooth|[0-9a-f]{4}:[0-9a-f]{4})\)$/i;
 
   const QUALITY_MODES = new Set(["saver", "balanced", "high", "lossless"]);
   const ENHANCEMENT_PROFILES = new Set(["off", "clarity", "warm", "bass", "vocal"]);
@@ -831,6 +834,73 @@
     quietly(() => graph.ctx.resume());
   };
 
+  /*
+   * ── Output device ─────────────────────────────────────────────────────────
+   * The device picked in Sonora, by the name Windows shows for it, or null to
+   * play wherever Windows plays. Only this page's sound goes there: Windows'
+   * own per-app setting covers every app built on WebView2, as they all play
+   * through the same program. Sonora lets this page see the devices once one is
+   * picked (page_output.rs).
+   *
+   * While that device is switched off the music plays on the default one, and
+   * it goes back as soon as the device is there again.
+   */
+  let outputName = null;
+  /** The page's own id for that device while it is connected, or "" for the default. */
+  let outputId = "";
+  let watchingDevices = false;
+  let engineRetry = null;
+  let lastEngineRestart = -Infinity;
+
+  const findOutput = async () => {
+    if (!outputName) return { id: "", outcome: "default" };
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter((device) => device.kind === "audiooutput");
+    if (outputs.length > 0 && !outputs.some((device) => device.label)) return { id: "", outcome: "hidden" };
+    const picked = outputs.find(
+      ({ label }) =>
+        label === outputName || (label.startsWith(outputName) && DEVICE_NOTE.test(label.slice(outputName.length)))
+    );
+    return picked ? { id: picked.deviceId, outcome: "playing" } : { id: "", outcome: "waiting" };
+  };
+
+  const playOnOutput = async () => {
+    const target = audioGraph ? audioGraph.ctx : video;
+    if (target && typeof target.setSinkId === "function" && target.sinkId !== outputId) {
+      await target.setSinkId(outputId);
+    }
+    if (audioGraph) wakeEngine(audioGraph);
+  };
+
+  /** One at a time, so that the device found last is the one that stays. */
+  let outputWork = Promise.resolve();
+  const updateOutput = () => {
+    const work = async () => {
+      const { id, outcome } = await findOutput();
+      outputId = id;
+      await playOnOutput();
+      return outcome;
+    };
+    outputWork = outputWork.then(work, work);
+    return outputWork;
+  };
+
+  /**
+   * An engine stops when its device goes away or fails, and stays stopped. This
+   * starts it again, on the default device if need be. Not at once each time: a
+   * device that keeps failing would have it restart without end.
+   */
+  const restartEngine = () => {
+    clearTimeout(engineRetry);
+    const restart = () => {
+      lastEngineRestart = Date.now();
+      quietly(updateOutput);
+    };
+    const wait = lastEngineRestart + ENGINE_RETRY_MS - Date.now();
+    if (wait > 0) engineRetry = setTimeout(restart, wait);
+    else restart();
+  };
+
   const ensureAudioGraph = (element) => {
     if (audioGraph || audioGraphFailed || !element) return audioGraph;
     if (!needsDsp() || !isSafeAudioSource(element)) return null;
@@ -840,7 +910,8 @@
     let ctx = null;
     let source = null;
     try {
-      ctx = new AudioCtx({ latencyHint: "playback" });
+      ctx = new AudioCtx(outputId ? { latencyHint: "playback", sinkId: outputId } : { latencyHint: "playback" });
+      if (typeof ctx.addEventListener === "function") ctx.addEventListener("error", restartEngine);
       if (typeof ctx.createMediaElementSource !== "function") {
         audioGraphFailed = true;
         closeEngine(ctx);
@@ -1191,6 +1262,7 @@
     listenTo(element);
     applyPlayerQuality();
     syncAudioGraph();
+    quietly(playOnOutput);
     // Decide now whether this element may be heard, not at its next event.
     enforceSilence();
     send("ready");
@@ -1424,6 +1496,19 @@
   window.__sonoraBridge = Object.freeze({
     request(id, request) {
       catalogRequest(id, request);
+    },
+    /**
+     * Plays on the output device called `name`, or on the default for null.
+     * Resolves to "playing" (on it), "waiting" (until it is connected),
+     * "default", or "hidden" when the browser does not tell the devices apart.
+     */
+    output(name) {
+      outputName = typeof name === "string" && name ? name : null;
+      if (outputName && !watchingDevices && navigator.mediaDevices) {
+        watchingDevices = true;
+        navigator.mediaDevices.addEventListener("devicechange", () => quietly(updateOutput));
+      }
+      return updateOutput();
     },
     /** `at` is where a loaded song starts, in seconds; it starts from the beginning without it. */
     exec(action, value, at) {
