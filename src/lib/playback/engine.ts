@@ -22,6 +22,7 @@ export interface PlaybackEvents {
   timeUpdate: { currentTime: number; duration: number };
   queueChange: Track[];
   paletteChange: ArtworkPalette;
+  /** Null when a song starts (see `lyricsLoading`) and when none were found for it. */
   lyricsChange: LyricsData | null;
   /** Next was pressed but nothing is left to play. */
   queueEnd: { autoplay: boolean };
@@ -77,6 +78,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private loadTimer: number | null = null;
   /** The current track's lyrics and artwork colors, for a view opened mid-song. */
   private lyrics: LyricsData | null = null;
+  /** The song `lyrics` is about, or whose lyrics are being looked up. */
+  private lyricsTrackId: string | null = null;
+  private lyricsPending = false;
   private palette: ArtworkPalette | null = null;
   /** When the last skip was handled, and the load a run of them is still waiting to send. */
   private lastSkipAt = 0;
@@ -142,6 +146,11 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    */
   get currentLyrics(): LyricsData | null {
     return this.lyrics;
+  }
+
+  /** True while the current track's lyrics are still being looked up, rather than missing. */
+  get lyricsLoading(): boolean {
+    return this.lyricsPending;
   }
 
   /** Colors drawn from the current artwork, for a view opened mid-song. */
@@ -614,6 +623,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
 
     if (!this.bridge.available) {
       this.fail(UNAVAILABLE_MESSAGE);
+      this.lookUp(track);
       return;
     }
     this.isRepeatingCurrent = repeatingCurrent;
@@ -646,6 +656,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.persistPlaybackState();
     this.emit("trackChange", track);
     this.emit("queueChange", this.queue.all);
+    if (track.id !== this.lyricsTrackId) this.startLyrics(track.id);
     if (settle) this.settleOn(track);
   }
 
@@ -693,8 +704,19 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    */
   private settleOn(track: Track): void {
     storage.addToHistory(track);
-    if (this.lyrics?.trackId === track.id) return;
+    this.lookUp(track);
+  }
+
+  /** The words of the song before must not run on under this one until its own arrive. */
+  private startLyrics(trackId: string): void {
+    this.lyricsTrackId = trackId;
     this.lyrics = null;
+    this.lyricsPending = true;
+    this.emit("lyricsChange", null);
+  }
+
+  private lookUp(track: Track): void {
+    if (this.lyrics?.trackId === track.id) return;
     // Both arrive late. A reply for a track that has since been left behind
     // would put the wrong words and the wrong colors on screen.
     const stillCurrent = () => this.state.currentTrack?.id === track.id;
@@ -706,6 +728,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     lyricsService.getLyrics(track).then((lyrics) => {
       if (!stillCurrent()) return;
       this.lyrics = lyrics;
+      this.lyricsPending = false;
       this.emit("lyricsChange", lyrics);
     });
   }

@@ -101,6 +101,8 @@ function createPauseDots(): HTMLElement {
 
 export class LyricsController {
   private data: LyricsData | null = null;
+  /** With no lyrics: still being looked up, rather than none to be found. */
+  private loading = false;
   private activeIndex = -1;
   /** Timing nudge: positive shows every line this many milliseconds sooner. */
   private offsetMs = 0;
@@ -115,8 +117,9 @@ export class LyricsController {
     this.onSeekRequest = options?.onSeekRequest;
   }
 
-  setLyrics(lyrics: LyricsData | null): void {
+  setLyrics(lyrics: LyricsData | null, { loading = false }: { loading?: boolean } = {}): void {
     this.data = lyrics && withIntroBreak(lyrics);
+    this.loading = loading;
     this.activeIndex = -1;
     this.hideScrollLockIndicator();
     this.render();
@@ -228,7 +231,8 @@ export class LyricsController {
     if (!this.data || this.data.lines.length === 0) {
       const empty = document.createElement("div");
       empty.className = "lyrics__empty";
-      empty.textContent = "No lyrics available for this track";
+      empty.classList.toggle("lyrics__empty--loading", this.loading);
+      empty.textContent = this.loading ? "Loading lyrics…" : "No lyrics available for this track";
       this.container.appendChild(empty);
       return;
     }

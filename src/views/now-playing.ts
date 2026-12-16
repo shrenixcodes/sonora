@@ -59,7 +59,7 @@ export function renderNowPlaying(container: HTMLElement): void {
   // Opening part-way through a song misses the events that carried the lyrics
   // and the artwork colors, so take what the engine already holds and line the
   // words up with where the song is now.
-  lyricsController.setLyrics(playerEngine.currentLyrics);
+  lyricsController.setLyrics(playerEngine.currentLyrics, { loading: playerEngine.lyricsLoading });
   lyricsController.updateTime(playerEngine.currentState.currentTime);
   const openingPalette = playerEngine.currentPalette;
   if (openingPalette) visualEngine.setPalette(openingPalette);
@@ -466,7 +466,7 @@ export function renderNowPlaying(container: HTMLElement): void {
   unsubs.push(
     playerEngine.on("lyricsChange", (lyrics) => {
       shownLyrics = lyrics;
-      lyricsController.setLyrics(lyrics);
+      lyricsController.setLyrics(lyrics, { loading: playerEngine.lyricsLoading });
       syncNudgeVisibility();
     }),
   );

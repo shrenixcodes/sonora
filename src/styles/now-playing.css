@@ -439,6 +439,11 @@
   color: var(--color-text-tertiary);
 }
 
+/* Most lookups take a moment; only a slow one is worth a word. */
+.lyrics__empty--loading {
+  animation: fadeIn var(--duration-normal) var(--ease-out) 400ms backwards;
+}
+
 /* ── Lyrics Off: centered enlarged artwork stage ─────────── */
 
 .now-playing[data-lyrics-size="off"] .now-playing__lyrics {
