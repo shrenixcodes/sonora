@@ -1763,4 +1763,9 @@
       enforceSilence();
     },
   });
+
+  // Sonora asked for a song before YouTube Music was there, so ytm.rs opened the
+  // page on it, always with a start time: it waits for the page, not only for itself.
+  const openedForSong = askedVideoId && new URLSearchParams(location.search).has("t");
+  if (openedForSong && typeof player()?.loadVideoById !== "function") send("opening");
 })();

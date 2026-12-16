@@ -88,6 +88,15 @@ describe("when the YouTube Music page has loaded again", () => {
     expect(engine.currentState).toMatchObject({ status: "playing", currentTime: 63.4 });
   });
 
+  // Its player element can turn up before the player itself does.
+  it("plays on, too, when the new page speaks up before it says it is new", () => {
+    const { engine, freshPage, commands } = playing();
+    engine.handleBridgeState(report({ ...empty, reason: "volumechange", volume: 0.2 }));
+    expect(engine.currentState).toMatchObject({ status: "playing", currentTime: 63.4, duration: 200 });
+    freshPage();
+    expect(commands()).toContainEqual({ action: "loadAt", value: { id: A, at: 63.4 } });
+  });
+
   it("stays paused if it was, and plays on from there once Play is pressed", () => {
     const { engine, freshPage, commands } = playing();
     engine.handleBridgeState(report({ reason: "pause", paused: true, currentTime: 63.4, asked: A }));
@@ -146,6 +155,29 @@ describe("when the YouTube Music page has loaded again", () => {
     engine.handleBridgeState(report({ reason: "play", asked: A }));
     expect(engine.currentState).toMatchObject({ status: "playing", error: undefined });
     expect(engine.currentTrack?.id).toBe(A);
+  });
+
+  it("stays paused when Pause was pressed while the page was gone", () => {
+    const { engine, freshPage, commands } = playing();
+    vi.advanceTimersByTime(2000);
+    engine.togglePlay();
+    vi.advanceTimersByTime(4000);
+    freshPage();
+    expect(engine.currentState.status).toBe("paused");
+    expect(commands().filter((command) => command.action.startsWith("load"))).toEqual([]);
+
+    engine.togglePlay();
+    expect(commands().at(-1)).toEqual({ action: "loadAt", value: { id: A, at: 63.4 } });
+  });
+
+  it("plays on when the song was paused and started again before the page went", () => {
+    const { engine, freshPage, commands } = playing();
+    engine.togglePlay();
+    engine.handleBridgeState(report({ reason: "pause", paused: true, currentTime: 64, asked: A }));
+    engine.togglePlay();
+    engine.handleBridgeState(report({ reason: "play", currentTime: 64, asked: A }));
+    freshPage();
+    expect(commands()).toContainEqual({ action: "loadAt", value: { id: A, at: 64 } });
   });
 
   it("does not run through the queue while the PC is offline", () => {

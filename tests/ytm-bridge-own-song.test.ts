@@ -361,6 +361,14 @@ describe("YouTube Music's own sound", () => {
     expect(reports("opening")).toMatchObject([{ asked: SONG }]);
   });
 
+  it("tells Sonora so, too, when the page was opened straight on the song", () => {
+    openPage().player.loadVideoById = undefined as never;
+    loadBridge("navigate", `/watch?v=${SONG}&t=0`);
+    expect(reports("opening")).toMatchObject([{ asked: SONG }]);
+    loadBridge("navigate", "/moods_and_genres");
+    expect(reports("opening")).toHaveLength(1);
+  });
+
   it("is never mistaken for Sonora's: every report says which song Sonora last asked for", () => {
     const page = openPage();
     const { bridge } = loadBridge();

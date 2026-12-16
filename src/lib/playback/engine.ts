@@ -38,6 +38,8 @@ export interface PlaybackBridge {
 const TICK_MS = 250;
 /** Queue saves are batched: a run of skips writes the (up to 500 track) queue once. */
 const SAVE_DELAY_MS = 1000;
+/** A playing song is heard from about once a second, so this long after Pause it would have been. */
+const PAUSE_ANSWER_MS = 1500;
 const RESTART_THRESHOLD_S = 3;
 const UNAVAILABLE_MESSAGE = "Playback works in the Sonora desktop app.";
 /** A page that never reports back (unavailable video, network trouble) must not leave "Loading…" forever. */
@@ -97,6 +99,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private isRepeatingCurrent = false;
   /** True when the page does not have currentTrack: not played since Sonora opened, or lost with a page that loaded again. */
   private needsInitialLoad = false;
+  /** When Pause was last pressed, until the song is started again. */
+  private pauseAskedAt: number | null = null;
   /** The song being loaded has to wait for YouTube Music itself, which is still opening. */
   private pageOpening = false;
   /** Where the song being loaded starts, until the page has got there. */
@@ -227,7 +231,12 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.loadCurrentTrack();
       return;
     }
-    this.send({ action: this.state.status === "playing" ? "pause" : "play" });
+    if (this.state.status === "playing") {
+      this.pause();
+      return;
+    }
+    this.pauseAskedAt = null;
+    this.send({ action: "play" });
   }
 
   resume(): void {
@@ -235,6 +244,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.loadCurrentTrack();
       return;
     }
+    this.pauseAskedAt = null;
     this.send({ action: "play" });
   }
 
@@ -249,6 +259,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   }
 
   pause(): void {
+    this.pauseAskedAt = performance.now();
     this.send({ action: "pause" });
   }
 
@@ -417,6 +428,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (this.isBesidesTheSong(report)) return;
     // A song the page has yet to load exists only here: an idle page says nothing about it.
     if (this.needsInitialLoad && report.paused && report.videoId !== this.state.currentTrack?.id) return;
+    // Nor does a page that has loaded again, before "fresh-page" says that is what it is. Taken
+    // for a pause at 0:00, this stopped the music after about every fourth reload.
+    if (report.reason !== "ended" && report.paused && !report.videoId && report.asked === null) return;
     this.state.isAd = report.ad;
 
     if (report.reason === "ended" && !report.ad) {
@@ -578,6 +592,13 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     // A page Sonora opened on the song has it already, unless YouTube Music dropped it on the way.
     if (report.asked === track.id && report.videoId === track.id && !tookTooLong) return;
     this.state.isAd = false;
+    // Pressed while the page was gone, Pause never reached it, and nothing has been heard of the song since.
+    if (this.pauseAskedAt !== null && this.lastReport.at < this.pauseAskedAt + PAUSE_ANSWER_MS) {
+      this.state.status = "paused";
+      this.stopTicker();
+      this.setTime(this.lastReport.time);
+      this.emit("stateChange", this.currentState);
+    }
     if (this.state.status === "paused") this.needsInitialLoad = true;
     // The clock on screen ran on while the page was gone; the last report is where the song got to.
     else this.load(track, false, false, this.lastReport.time);
@@ -671,6 +692,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (replacedId && replacedId !== track.id) this.outgoingIds.add(replacedId);
     this.outgoingIds.delete(track.id);
     this.needsInitialLoad = false;
+    this.pauseAskedAt = null;
     this.setCurrent(track, false);
     this.state.status = "loading";
     this.state.error = undefined;
