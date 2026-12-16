@@ -610,19 +610,56 @@
     }
   };
 
+  /**
+   * The audio engine (AudioContext and its chain) each player element is wired
+   * to. YouTube Music can swap in a new <video> at a song change, and the old
+   * element's engine never stops by itself: after a night there were 45, each
+   * with its own audio thread.
+   *
+   * An element can be wired only once, ever, so closing its engine would leave
+   * it silent for good if the page brings it back. The engine of a swapped-out
+   * element therefore only sleeps, and is closed once the element is gone.
+   */
+  const audioGraphs = new WeakMap();
+
+  const quietly = (run) => {
+    try {
+      Promise.resolve(run()).catch(() => {});
+    } catch {}
+  };
+  const closeEngine = (ctx) => {
+    if (typeof ctx.close === "function" && ctx.state !== "closed") quietly(() => ctx.close());
+  };
+  const goneElements = typeof FinalizationRegistry === "function" ? new FinalizationRegistry(closeEngine) : null;
+
+  const sleepEngine = (graph) => {
+    if (graph.asleep || typeof graph.ctx.suspend !== "function") return;
+    graph.asleep = true;
+    quietly(() => graph.ctx.suspend());
+  };
+  const wakeEngine = (graph) => {
+    // Not by state alone: an engine told to sleep a moment ago still says "running".
+    if ((!graph.asleep && graph.ctx.state !== "suspended") || typeof graph.ctx.resume !== "function") return;
+    graph.asleep = false;
+    quietly(() => graph.ctx.resume());
+  };
+
   const ensureAudioGraph = (element) => {
     if (audioGraph || audioGraphFailed || !element) return audioGraph;
     if (!needsDsp() || !isSafeAudioSource(element)) return null;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (typeof AudioCtx !== "function") return null;
 
+    let ctx = null;
+    let source = null;
     try {
-      const ctx = new AudioCtx({ latencyHint: "playback" });
+      ctx = new AudioCtx({ latencyHint: "playback" });
       if (typeof ctx.createMediaElementSource !== "function") {
         audioGraphFailed = true;
+        closeEngine(ctx);
         return null;
       }
-      const source = ctx.createMediaElementSource(element);
+      source = ctx.createMediaElementSource(element);
       const highpass = ctx.createBiquadFilter();
       highpass.type = "peaking";
       highpass.frequency.value = 26;
@@ -666,10 +703,14 @@
       normGain.connect(limiter);
       limiter.connect(ctx.destination);
 
-      audioGraph = { ctx, element, source, highpass, eq, normGain, limiter };
+      audioGraph = { ctx, element, source, highpass, eq, normGain, limiter, asleep: false };
+      audioGraphs.set(element, audioGraph);
+      if (goneElements) goneElements.register(element, ctx);
       return audioGraph;
     } catch {
       audioGraphFailed = true;
+      // Nothing plays through an engine the element was never wired to.
+      if (ctx && !source) closeEngine(ctx);
       return null;
     }
   };
@@ -682,9 +723,7 @@
       return;
     }
 
-    if (graph.ctx.state === "suspended" && typeof graph.ctx.resume === "function") {
-      graph.ctx.resume().catch(() => {});
-    }
+    wakeEngine(graph);
 
     const now = typeof graph.ctx.currentTime === "number" ? graph.ctx.currentTime : 0;
     const lossless = audioConfig.quality === "lossless";
@@ -831,13 +870,11 @@
     };
   }
 
-  const attach = (element) => {
-    if (video === element) return;
-    video = element;
-    audioGraph = null;
-    audioGraphFailed = false;
-    lastProgressTime = -1;
-    clearStallTimer();
+  /** Elements that already have the listeners below; the page can bring an old one back. */
+  const listenedElements = new WeakSet();
+  const listenTo = (element) => {
+    if (listenedElements.has(element)) return;
+    listenedElements.add(element);
     for (const type of ["play", "pause", "seeked"]) {
       element.addEventListener(type, () => {
         if (type === "play") {
@@ -960,6 +997,17 @@
         send("time");
       }
     });
+  };
+
+  const attach = (element) => {
+    if (video === element) return;
+    video = element;
+    if (audioGraph) sleepEngine(audioGraph);
+    audioGraph = audioGraphs.get(element) ?? null;
+    audioGraphFailed = false;
+    lastProgressTime = -1;
+    clearStallTimer();
+    listenTo(element);
     applyPlayerQuality();
     syncAudioGraph();
     // Decide now whether this element may be heard, not at its next event.

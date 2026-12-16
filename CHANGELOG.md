@@ -6,6 +6,9 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Playback
+- Sonora no longer uses more and more of the processor the longer it plays. Each time YouTube Music swapped its hidden player at a song change, the old player's sound engine was left running: 45 of them after a night, about 7% of a core even while paused. Only the current one runs now.
+
 ### Lyrics
 - The lyrics page has a new look. The artwork and the lyrics each get half the window, both are larger, the line being sung is solid white, and the other lines are smaller and softer but still easy to read. The scroll bar is hidden. First and last lines can now sit in the middle too.
 - "Sync to lyrics" is now a small round sync button on the right, clear of the words. While you scroll, every line is equally readable.
