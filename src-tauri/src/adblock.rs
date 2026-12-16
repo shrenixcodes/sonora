@@ -2,7 +2,11 @@
 
 use std::path::Path;
 
-use adblock::{engine::Engine, lists::FilterSet, request::Request};
+use adblock::{
+    engine::Engine,
+    lists::{FilterSet, ParseOptions, RuleTypes},
+    request::Request,
+};
 use tauri::{Runtime, WebviewWindow};
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, take_pwstr,
@@ -38,7 +42,7 @@ const LISTS: [(&str, &str, &str, &str); 4] = [
 const MAX_LIST_BYTES: u64 = 5 * 1024 * 1024;
 const REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 /// Part of the compiled engine's cache key; change it when list handling changes.
-const ENGINE_CACHE_TAG: &str = "sonora-adblock-1";
+const ENGINE_CACHE_TAG: &str = "sonora-adblock-2";
 
 fn valid_list(content: &str, title: &str) -> bool {
     content.len() > 1000
@@ -67,8 +71,14 @@ fn load_lists(cache: Option<&Path>) -> Vec<String> {
 
 fn build_engine(lists: &[String]) -> Engine {
     let mut filters = FilterSet::new(false);
+    // Sonora only checks network requests; the rules that hide page elements
+    // would take up 40% of the engine for nothing.
+    let options = ParseOptions {
+        rule_types: RuleTypes::NetworkOnly,
+        ..Default::default()
+    };
     for list in lists {
-        filters.add_filter_list(list.clone(), Default::default());
+        filters.add_filter_list(list.clone(), options);
     }
     Engine::new_with_filter_set(filters)
 }
