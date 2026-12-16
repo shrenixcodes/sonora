@@ -9,8 +9,13 @@
   // then start the song in the address over, at full volume, even if Sonora is
   // paused. Leave for the start page, which plays nothing. Once that is ready
   // Sonora puts its song back (setUpFreshPage in engine.ts).
+  //
+  // The start page is the one Sonora opens (START_PAGE in ytm.rs); Sonora also
+  // opens it in place of YouTube Music's Home, so "/" leads there.
+  const START_PATH = "/moods_and_genres";
   const navigations = performance.getEntriesByType ? performance.getEntriesByType("navigation") : [];
-  if (navigations.length > 0 && navigations[0].type === "reload" && location.pathname !== "/") {
+  const hasSong = location.pathname !== "/" && location.pathname !== START_PATH;
+  if (navigations.length > 0 && navigations[0].type === "reload" && hasSong) {
     HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("Leaving this page", "AbortError"));
     location.replace("/");
     return;

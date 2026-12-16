@@ -334,6 +334,13 @@ describe("YouTube Music's own sound", () => {
       }
     });
 
+    it("stays on the light start page when that loads again", () => {
+      openPage();
+      const { bridge, location } = loadBridge("reload", "/moods_and_genres");
+      expect(location.replace).not.toHaveBeenCalled();
+      expect(bridge).toBeDefined();
+    });
+
     it("tells Sonora once that it has a new page, as soon as it can take a song", () => {
       const page = openPage();
       loadBridge("navigate", "/");
