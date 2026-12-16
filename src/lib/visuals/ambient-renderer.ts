@@ -497,6 +497,9 @@ export class AmbientVisualRenderer {
       this.canvas.height = height;
       if (this.gl) {
         this.gl.viewport(0, 0, width, height);
+        // A resized canvas is blank. Draw at once, also while a morph has the
+        // loop paused, or the page flashes black until the next frame.
+        if (!this.contextLost) this.render();
         this.wakeStaticMode();
       }
     }
@@ -581,7 +584,8 @@ export class AmbientVisualRenderer {
     }
     this.paletteConverged = maxDelta <= PALETTE_CONVERGE_EPSILON;
 
-    const time = (performance.now() - this.startTime) / 1000.0;
+    // While stopped the clock stands still, so a frame drawn then matches the last one.
+    const time = ((this.stoppedAt ?? performance.now()) - this.startTime) / 1000.0;
 
     gl.useProgram(this.currentProgram);
 

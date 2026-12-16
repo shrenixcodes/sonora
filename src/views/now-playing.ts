@@ -22,7 +22,7 @@ import { shouldReduceMotion } from "@/lib/visuals/motion";
 import { storage } from "@/lib/storage";
 import { router } from "@/lib/router";
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { setImmersiveLayout, switchFullscreen } from "@/lib/window-mode";
 import type { PlaybackState, Track, UserSettings } from "@/types/music";
 
 export function renderNowPlaying(container: HTMLElement): void {
@@ -92,6 +92,7 @@ export function renderNowPlaying(container: HTMLElement): void {
     immersive = on;
     if (on) document.documentElement.dataset.immersive = "";
     else delete document.documentElement.dataset.immersive;
+    setImmersiveLayout(on);
     fullscreenBtn.innerHTML = icon(on ? "minimize" : "fullscreen");
     fullscreenBtn.setAttribute("aria-pressed", String(on));
     const label = on ? "Leave fullscreen lyrics" : "Fullscreen lyrics";
@@ -105,7 +106,7 @@ export function renderNowPlaying(container: HTMLElement): void {
 
     try {
       if (isTauri()) {
-        await getCurrentWindow().setFullscreen(on);
+        await switchFullscreen(on);
       } else if (on && !document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
       } else if (!on && document.fullscreenElement) {
