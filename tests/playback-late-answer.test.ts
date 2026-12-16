@@ -123,10 +123,15 @@ function setup() {
       if (!video.paused && !video.muted && loaded) heard.add(loaded);
     }
   };
+  // YouTube Music's app copies the player's functions once the page script is in place.
+  player.loadVideoByPlayerVars = ({ video_id }: { video_id: string }) => put(video_id);
+  const appLoads = player.loadVideoByPlayerVars as (vars: { video_id: string }) => void;
   return {
     engine,
     run,
     heard,
+    /** YouTube Music's app puts on a song of its own, whatever is playing. */
+    ownPick: () => appLoads({ video_id: YTM_PICK }),
     loads: () => sent.filter((c) => c.action === "load").map((c) => (c as { value: string }).value),
     /** The song on the page runs out, and YouTube Music goes on with its own. */
     end() {
@@ -205,6 +210,21 @@ describe("when Sonora answers late", () => {
     expect(app.engine.currentTrack?.id).toBe(C);
     expect(app.loads()).toEqual([A, C]);
     expect([...app.heard]).toEqual([A, C]);
+  });
+
+  // Recorded in the app: YouTube Music's list had run out, and its pick came
+  // 2.7 s after the end, with Sonora's next song already playing.
+  it("plays its song to the end when YouTube Music's own pick comes even later", () => {
+    const app = playFirstOf(list);
+    app.end();
+    app.run(2700);
+    expect(app.engine.currentTrack?.id).toBe(B);
+    app.ownPick();
+    app.run(5000);
+    expect(app.engine.currentTrack?.id).toBe(B);
+    expect(app.engine.currentState.status).toBe("playing");
+    expect(app.loads()).toEqual([A, B]);
+    expect([...app.heard]).toEqual([A, B]);
   });
 
   it("hands over to YouTube Music after the last song, late or not", () => {

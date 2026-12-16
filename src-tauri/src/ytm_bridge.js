@@ -34,6 +34,17 @@
     }
   }
 
+  // With Premium, YouTube Music puts its own next song behind the one playing
+  // ten seconds before the end, and the player runs straight into it. Told that
+  // the player cannot do that, it waits for the end as it does without Premium.
+  // Its app copies the player's functions the moment they are there, so the
+  // answer is in place before the player is.
+  Object.defineProperty(HTMLElement.prototype, "supportsGaplessAudio", {
+    configurable: true,
+    get: () => () => false,
+    set() {},
+  });
+
   const TIME_REPORT_INTERVAL_MS = 1000;
   const VIDEO_LOOKUP_INTERVAL_MS = 500;
   const ACCOUNT_LOOKUP_ATTEMPTS = 60;
@@ -505,6 +516,43 @@
       else apply(element, true);
     }
   };
+
+  // YouTube Music's app puts its own next song on when one has ended: as a rule
+  // within a second, but when its list has run out it waits for more first, and
+  // its pick then replaced Sonora's next song seconds after that had started.
+  // Silence cannot bring that song back, so the app's picks are held here, on
+  // the one function it loads songs with. When Sonora leaves the choice to
+  // YouTube Music ("next"), the pick it has made is put on, or the one it makes
+  // then. The app copies the player's functions the moment they are there, which
+  // is why this is in place before the player is.
+  const APP_LOAD = "loadVideoByPlayerVars";
+  let heldPick = null;
+  let mayPick = false;
+  const isOwnPick = (vars) => {
+    const id = vars && (vars.video_id || vars.videoId);
+    if (!id || allowedVideoId === null || id === allowedVideoId || id === askedVideoId) return false;
+    // A page that was opened on a song may put on another version of it.
+    const opening = loadGeneration === 0 && song.videoId === null;
+    return !opening;
+  };
+  Object.defineProperty(HTMLElement.prototype, APP_LOAD, {
+    configurable: true,
+    get: () => undefined,
+    set(load) {
+      const guarded = function (...args) {
+        if (isOwnPick(args[0])) {
+          if (!mayPick) {
+            heldPick = holdingAfterEnd ? () => load.apply(this, args) : null;
+            return undefined;
+          }
+          mayPick = false;
+        }
+        return load.apply(this, args);
+      };
+      const value = typeof load === "function" ? guarded : load;
+      Object.defineProperty(this, APP_LOAD, { configurable: true, enumerable: true, writable: true, value });
+    },
+  });
 
   const getTrackAudioMeta = (videoId) => {
     if (!videoId) return null;
@@ -1266,6 +1314,9 @@
   const attach = (element) => {
     if (video === element) return;
     video = element;
+    // Before anything else: building a sound engine below takes a moment, and
+    // until it is done the element plays past it.
+    enforceSilence();
     if (audioGraph) sleepEngine(audioGraph);
     audioGraph = audioGraphs.get(element) ?? null;
     audioGraphFailed = false;
@@ -1575,6 +1626,8 @@
             loadGeneration += 1;
             lastLoadedVideoId = value;
             askedVideoId = value;
+            heldPick = null;
+            mayPick = false;
             // Only this song may sound. If the page swaps it for another id,
             // Sonora's engine adopts that one with "adopt".
             allowedVideoId = value;
@@ -1605,12 +1658,21 @@
             break;
           }
           handoverFrom = currentVideoId();
+          if (heldPick) {
+            const putOn = heldPick;
+            heldPick = null;
+            putOn();
+            break;
+          }
+          mayPick = true;
           if (p && typeof p.nextVideo === "function") p.nextVideo();
           else clickButton("ytmusic-player-bar .next-button");
           break;
         case "previous":
           loadGeneration += 1;
           askedVideoId = null;
+          heldPick = null;
+          mayPick = true;
           followSong(null, 0);
           handoverFrom = currentVideoId();
           if (p && typeof p.previousVideo === "function") p.previousVideo();

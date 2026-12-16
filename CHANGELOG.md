@@ -7,6 +7,7 @@ All notable changes to Sonora are documented in this file.
 ## [Unreleased]
 
 ### Playback
+- YouTube Music can no longer put a song of its own on over Sonora's. When its list of suggestions had run out, its pick came late: your next song was cut off after two or three seconds and the one after it came on. With Premium it even lined its pick up right behind your song. Its picks are now stopped before they reach the player, not just muted.
 - Songs are no longer skipped when the PC is busy as one ends, nor when you pick a song in the very moment another one ends.
 - Sonora no longer uses more and more of the processor the longer it plays. Each time YouTube Music swapped its hidden player at a song change, the old player's sound engine was left running: 45 of them after a night, about 7% of a core even while paused. Only the current one runs now.
 - A song that cannot be played no longer ends the music. Sonora says so and plays the next one after about three seconds, where it used to wait 15 seconds and stop for good. After three in a row it stops and offers to try again.
