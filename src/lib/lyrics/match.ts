@@ -43,6 +43,10 @@ const UPLOAD_NOTE = (() => {
   return new RegExp(`(?:^| )(?:(?:${filler}) )*(?:${note})(?: (?:${note}|${filler}))*$`);
 })();
 
+/** A part of a title that says which version it is and cannot be the artist: "Home - Live". */
+const VERSION_NOTE =
+  /^(?:live|acoustic|unplugged|instrumental|karaoke|remix|demo|cover|reprise|slowed|sped up)(?: (?:version|session|performance|(?:at|from|in|on) .+))?$/;
+
 /** Lower case, without accents, punctuation or "and" (as often "&"), so two spellings of a name compare equal. */
 function plain(text: string): string {
   return text
@@ -83,7 +87,7 @@ export function lyricsQuery(track: Pick<Track, "title" | "artist">): string {
   // The title names the artist too, unless it names this one further on:
   // "Song | Actor | Artist | Film". A name at the very end is the channel's.
   const namedFurtherOn = rest.slice(0, -1).some((part) => artists.includes(part));
-  if (second && !namedFurtherOn) return `${first} ${second}`;
+  if (second && !namedFurtherOn && !VERSION_NOTE.test(second)) return `${first} ${second}`;
   const [everyone = "", firstArtist = everyone] = artists;
   return `${firstArtist} ${first}`.trim();
 }

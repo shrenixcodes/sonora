@@ -87,6 +87,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private lyricsPending = false;
   /** Their lookup waits until the page reports how long the song is. */
   private lyricsAwaitLength = false;
+  /** True when they were looked up before the song's length was known. */
+  private lyricsLengthUnknown = false;
   private palette: ArtworkPalette | null = null;
   /** When the last skip was handled, and the load a run of them is still waiting to send. */
   private lastSkipAt = 0;
@@ -811,7 +813,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   }
 
   private lookUp(track: Track): void {
-    if (this.lyrics?.trackId === track.id) return;
+    // Found without the song's length, they can be the wrong version's, and lack times: look again.
+    if (this.lyrics?.trackId === track.id && (this.lyrics.isSynced || !this.lyricsLengthUnknown)) return;
     // Both arrive late. A reply for a track that has since been left behind
     // would put the wrong words and the wrong colors on screen.
     const stillCurrent = () => this.state.currentTrack?.id === track.id;
@@ -836,6 +839,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
 
   private findLyrics(track: Track): void {
     this.lyricsAwaitLength = false;
+    this.lyricsLengthUnknown = !(track.duration > 0);
     lyricsService.getLyrics(track).then((lyrics) => {
       if (this.state.currentTrack?.id !== track.id) return;
       this.lyrics = lyrics;

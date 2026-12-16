@@ -225,6 +225,21 @@ describe("lyrics of a song that came without a length", () => {
     await vi.waitFor(() => expect(engine.lyricsLoading).toBe(false));
   });
 
+  it("are looked up again with the length once the song does play", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Without the length, only words without times can be trusted.
+    getLyrics.mockResolvedValueOnce({ trackId: unknown.id, isSynced: false, lines: [{ timeMs: 0, text: "words" }] });
+    const { engine } = launch();
+    void engine.playTrack(unknown, [unknown]);
+    engine.handleBridgeState(report({ reason: "unplayable", paused: true, duration: 0 }));
+    await vi.waitFor(() => expect(engine.lyricsLoading).toBe(false));
+    getLyrics.mockClear();
+
+    engine.retry();
+    engine.handleBridgeState(report({ reason: "track", currentTime: 1, duration: 187.4 }));
+    expect(lookedUp()).toEqual([{ title: "Song aaaaaaaaaaa", duration: 187 }]);
+  });
+
   it("are looked up at launch all the same", () => {
     storage.saveQueue({ tracks: [unknown], order: [0], position: 0 });
     storage.saveLastTrack(unknown);

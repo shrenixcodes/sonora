@@ -92,6 +92,10 @@ describe("finding a song among lyrics search results", () => {
     ["Night Bus - Single Version", "Paper Moons", "paper moons night bus"],
     ["Night Bus - Remastered 2011", "Paper Moons", "paper moons night bus"],
     ["1999", "Paper Moons", "paper moons 1999"],
+    // A version, not the artist; without one the search finds anybody's song.
+    ["Night Bus - Live", "Paper Moons", "paper moons night bus"],
+    ["Night Bus - Live at the Harbour", "Paper Moons", "paper moons night bus"],
+    ["Paper Moons - Live Wire", "Lyric Channel", "paper moons live wire"],
     // Someone else's channel: the title names the artist.
     ["Paper Moons - Night Bus (Lyrics)", "Lyric Channel", "paper moons night bus"],
     ["Paper Moons: Night Bus | The Late Show", "The Late Show", "paper moons night bus"],
