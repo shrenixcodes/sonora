@@ -193,6 +193,37 @@ describe("songs that cannot play, and network drops", () => {
     expect(player.loadVideoById).not.toHaveBeenCalled();
   });
 
+  // Seen in the app: after moving the bar, the time ran on in silence.
+  it("still notices the drop when the bar is moved while the song is stuck", async () => {
+    const { player, bridge, video, stall } = setupPage();
+    online = false;
+    stall();
+    Object.defineProperty(video, "readyState", { value: 1, configurable: true });
+    for (const at of [60, 65, 70]) {
+      await vi.advanceTimersByTimeAsync(300);
+      bridge.exec("seek", at);
+      // Already waiting for data, so the element does not say "waiting" again.
+      for (const type of ["seeking", "timeupdate"]) video.dispatchEvent(new Event(type));
+    }
+    await vi.advanceTimersByTimeAsync(4_500);
+    expect(reasons()).toContain("offline");
+
+    online = true;
+    window.dispatchEvent(new Event("online"));
+    await settle();
+    expect(player.loadVideoById).toHaveBeenCalledTimes(1);
+    expect(player.loadVideoById).toHaveBeenCalledWith(SONG, 70);
+  });
+
+  it("does not mistake an ordinary seek for a stuck song", async () => {
+    const { player, bridge, video } = setupPage();
+    bridge.exec("seek", 60);
+    for (const type of ["seeking", "timeupdate", "seeked"]) video.dispatchEvent(new Event(type));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(player.loadVideoById).not.toHaveBeenCalled();
+  });
+
   it("holds a song that was picked during a drop, and starts it when the connection is back", async () => {
     const { player, bridge, video } = setupPage();
     online = false;

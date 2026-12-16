@@ -1197,7 +1197,8 @@
       }
       send("play");
     });
-    for (const type of ["waiting", "stalled"]) {
+    // Moved while it waits for data, a song does not say "waiting" again.
+    for (const type of ["waiting", "stalled", "seeking"]) {
       element.addEventListener(type, () => {
         if (element === video) watchStall();
       });
@@ -1237,10 +1238,12 @@
     element.addEventListener("timeupdate", () => {
       if (element.currentTime !== lastProgressTime) {
         lastProgressTime = element.currentTime;
-        clearStallTimer();
         // With data to play, so not just a seek while the song is stuck.
-        if (element === video && element.readyState > 2 && !isAdPlaying() && !onForeignSong()) {
-          followSong(currentVideoId(), element.currentTime);
+        if (element.readyState > 2) {
+          clearStallTimer();
+          if (element === video && !isAdPlaying() && !onForeignSong()) {
+            followSong(currentVideoId(), element.currentTime);
+          }
         }
       }
       const now = Date.now();
