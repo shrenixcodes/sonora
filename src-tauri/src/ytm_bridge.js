@@ -60,6 +60,13 @@
   let video = null;
   let lastTimeReport = 0;
   let lastLoadedVideoId = null;
+  /**
+   * The song Sonora last asked for, until it has ended. Every report carries
+   * it: the engine's answers reach this page late when the PC is busy, and it
+   * has to tell what was sent before its latest song got here from what was
+   * sent after. A page that opens on a song was sent there by Sonora.
+   */
+  let askedVideoId = new URLSearchParams(location.search).get("v");
   let loadGeneration = 0;
   let lastAppliedGainDb = null;
   let audioGraph = null;
@@ -1098,6 +1105,7 @@
         volume: video ? video.volume : 1,
         muted: video ? video.muted : false,
         ad: isAdPlaying(),
+        asked: askedVideoId,
         signedIn: !!(window.ytcfg && window.ytcfg.get && window.ytcfg.get("LOGGED_IN")),
         audioInfo: buildAudioInfo(videoId),
       },
@@ -1174,6 +1182,7 @@
       }
       if (video && !isAdPlaying()) {
         holdingAfterEnd = true;
+        askedVideoId = null;
         enforceSilence();
         video.pause();
       }
@@ -1565,6 +1574,7 @@
           if (typeof value === "string") {
             loadGeneration += 1;
             lastLoadedVideoId = value;
+            askedVideoId = value;
             // Only this song may sound. If the page swaps it for another id,
             // Sonora's engine adopts that one with "adopt".
             allowedVideoId = value;
@@ -1586,6 +1596,7 @@
           // already moved on to its pick (held silent since the song ended),
           // that is the song: play it rather than skip past it.
           loadGeneration += 1;
+          askedVideoId = null;
           followSong(null, 0);
           if (onForeignSong()) {
             allowedVideoId = currentVideoId();
@@ -1599,6 +1610,7 @@
           break;
         case "previous":
           loadGeneration += 1;
+          askedVideoId = null;
           followSong(null, 0);
           handoverFrom = currentVideoId();
           if (p && typeof p.previousVideo === "function") p.previousVideo();

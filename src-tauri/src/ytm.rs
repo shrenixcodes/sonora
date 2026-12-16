@@ -107,6 +107,9 @@ pub struct YtmState {
     pub muted: bool,
     /// True while YouTube plays an ad; metadata then describes the ad, not a track.
     pub ad: bool,
+    /// The song Sonora last asked this page for, until it has ended.
+    #[serde(default)]
+    pub asked: Option<String>,
     /// YouTube Music's own signed-in flag for this page.
     #[serde(default)]
     pub signed_in: bool,
@@ -762,6 +765,7 @@ mod tests {
             volume: 1.0,
             muted: false,
             ad: false,
+            asked: None,
             signed_in,
             audio_info: None,
         };
@@ -781,6 +785,22 @@ mod tests {
         .unwrap();
         assert!(!parsed.signed_in);
         assert!(parsed.audio_info.is_none());
+    }
+
+    /// The engine tells late reports from answers by this; see `wasSentTooEarly` in engine.ts.
+    #[test]
+    fn passes_on_which_song_sonora_asked_for() {
+        let report = |asked: &str| {
+            let json = format!(
+                r#"{{"reason":"track","videoId":"dQw4w9WgXcQ","title":null,"artist":null,
+                    "album":null,"artworkUrl":null,"paused":true,"currentTime":0,"duration":0,
+                    "volume":1,"muted":false,"ad":false,"asked":{asked}}}"#
+            );
+            let state: YtmState = serde_json::from_str(&json).unwrap();
+            serde_json::to_value(state).unwrap()["asked"].clone()
+        };
+        assert_eq!(report("\"nextSonora1\""), "nextSonora1");
+        assert!(report("null").is_null());
     }
 
     #[test]

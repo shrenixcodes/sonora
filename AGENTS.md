@@ -11,6 +11,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks. The rules below pr
    - When the engine accepts a song the page started (`adoptTrack` in `src/lib/playback/engine.ts`), it must send `adopt`.
    - Tests: `tests/ytm-bridge.test.ts` ("only the song Sonora chose is ever heard") and `tests/engine.test.ts` ("tells the page it may play a song it adopts").
 2. **Sonora's queue decides what plays next, not YouTube Music.** A song the page starts on its own is replaced with Sonora's next queued song. It is adopted only when the queue is empty and autoplay is on. Tests: `tests/engine.test.ts`.
+   - Reports from the page arrive late on a busy PC. Each says which song Sonora last asked for (`asked`), and one from before the latest `load` is never an answer to it (`wasSentTooEarly`). Tests: `tests/playback-late-answer.test.ts`, which join the real engine and the real bridge.
 
 ## Before you open a pull request
 

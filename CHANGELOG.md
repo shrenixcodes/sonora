@@ -7,6 +7,7 @@ All notable changes to Sonora are documented in this file.
 ## [Unreleased]
 
 ### Playback
+- Songs are no longer skipped when the PC is busy as one ends, nor when you pick a song in the very moment another one ends.
 - Sonora no longer uses more and more of the processor the longer it plays. Each time YouTube Music swapped its hidden player at a song change, the old player's sound engine was left running: 45 of them after a night, about 7% of a core even while paused. Only the current one runs now.
 - A song that cannot be played no longer ends the music. Sonora says so and plays the next one after about three seconds, where it used to wait 15 seconds and stop for good. After three in a row it stops and offers to try again.
 - When the connection drops, the player says "Waiting for the internet…" and plays on from the same spot by itself once it is back. Longer drops used to leave the song stuck, and short ones could lower its quality for the rest of the session.

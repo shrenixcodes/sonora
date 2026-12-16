@@ -402,6 +402,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.state.isAd = report.ad;
 
     if (report.reason === "ended" && !report.ad) {
+      if (this.wasSentTooEarly(report)) return;
       if (this.state.repeat === "one") {
         this.reloadCurrentTrack();
       } else {
@@ -566,7 +567,18 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private pageIsOnAnotherTrack(report: YtmState): boolean {
     if (report.videoId === this.state.currentTrack?.id) return false;
     if (this.pendingId !== null && report.videoId && this.outgoingIds.has(report.videoId)) return false;
+    if (this.wasSentTooEarly(report)) return false;
     return this.pendingId === null || report.reason === "track";
+  }
+
+  /**
+   * True while a song is being loaded and the page had not heard of it yet when
+   * it sent this. Such a report is about what came before: the last song's end,
+   * or the song YouTube Music put on after it. On a busy PC it arrives after the
+   * engine has moved on. Taken as an answer it skipped the song just asked for.
+   */
+  private wasSentTooEarly(report: YtmState): boolean {
+    return this.pendingId !== null && report.asked !== undefined && report.asked !== this.pendingId;
   }
 
   /**

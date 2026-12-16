@@ -33,6 +33,12 @@ export interface YtmState {
   muted: boolean;
   /** True while YouTube plays an ad; metadata then describes the ad. */
   ad: boolean;
+  /**
+   * The song Sonora last asked the page for, or null once that one has ended.
+   * Tells what the page said before it got to Sonora's latest song from what it
+   * said after; see `wasSentTooEarly` in engine.ts.
+   */
+  asked?: string | null;
   /** YouTube Music's own signed-in flag. */
   signedIn: boolean;
   /** Negotiated audio stream and Web Audio DSP status. */
