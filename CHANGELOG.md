@@ -6,6 +6,10 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.11.29] – 2026-12-16
+
 ### Playback
 - YouTube Music can no longer put a song of its own on over Sonora's. When its list of suggestions had run out, its pick came late: your next song was cut off after two or three seconds and the one after it came on. With Premium it even lined its pick up right behind your song. Its picks are now stopped before they reach the player, not just muted.
 - Songs are no longer skipped when the PC is busy as one ends, nor when you pick a song in the very moment another one ends.
