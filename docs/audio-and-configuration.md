@@ -23,10 +23,13 @@ Configured under **Settings → Playback & Sound** ([audio-quality.ts](../src/li
 
 ## Per-App Windows Audio Output Routing
 
-Click the speaker/headphones icon on the right side of the player bar to steer **only Sonora** (`sonora.exe` and its WebView2 audio/renderer subprocesses) to any active Windows endpoint without changing the system default device:
+Click the speaker/headphones icon on the right side of the player bar to play **only Sonora** on any active Windows endpoint without changing the system default device:
 
 * Supports **8 hardware form factors** (`speaker`, `headphones`, `headset`, `earbuds`, `monitor`, `dac`, `handset`, `generic`) across **3 transport types** (`wired`, `wireless`, `bluetooth`).
-* Process-tree routing uses Windows Core Audio (`AudioPolicyConfig`) with a `20s` process rescan interval ([audio_devices.rs](../src-tauri/src/audio_devices.rs)) and automatic refresh on hardware `devicechange` or window focus (`15s` cooldown in [audio-devices.ts](../src/lib/audio-devices.ts)).
+* The YouTube Music page picks the device itself with `setSinkId()` ([ytm_bridge.js](../src-tauri/src/ytm_bridge.js), [page_output.rs](../src-tauri/src/page_output.rs)), so the sound of other apps stays where it is.
+* The choice is remembered. If the device is switched off, the music moves to the system default device and returns as soon as it is back, including when it was off as Sonora started. Choose **System Default** to stop that.
+* The device menu refreshes on hardware `devicechange` or window focus (`15s` cooldown in [audio-devices.ts](../src/lib/audio-devices.ts)).
+* If WebView2 does not let the page pick a device, Sonora falls back to Windows' per-app setting (`AudioPolicyConfig`, with a `20s` process rescan in [audio_devices.rs](../src-tauri/src/audio_devices.rs)). Windows keeps one such setting for all apps built on WebView2, so their sound moves too in that case.
 
 ---
 

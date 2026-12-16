@@ -44,9 +44,26 @@ export function presenceElapsed(currentTime: number, duration: number | undefine
   return duration !== undefined && duration > 1 ? Math.min(elapsed, duration - 1) : elapsed;
 }
 
+/**
+ * Whether Discord should show the song as playing. A song that is loading
+ * counts: between two songs that lasts a moment, and Discord quietly ignores
+ * updates sent too close together. Told "paused" and then "playing" again, it
+ * could keep the first and show a running clock without the progress bar.
+ */
+export function presencePlaying(state: PlaybackState): boolean {
+  return state.status === "playing" || (state.status === "loading" && !state.offline);
+}
+
+/** How far Discord's clock may be off before it is put right, in seconds. */
+const MAX_DRIFT_S = 4;
+/** Stricter when a song has just started, so a slow load does not leave its whole bar ahead. */
+const MAX_START_DRIFT_S = 1.5;
+
 export class DiscordRpcService {
   private lastActivity: DiscordActivityPayload | null = null;
   private lastSendTimestamp: number = 0;
+  private lastTrackId: string | null = null;
+  private wasLoading = false;
   private enabled: boolean = false;
   private unlisteners: Array<() => void> = [];
 
@@ -109,6 +126,7 @@ export class DiscordRpcService {
     }
     const state = playerEngine.currentState;
     const durationSeconds = presenceDuration(track, state);
+    this.lastTrackId = track.id;
     this.sendActivity({
       title: track.title,
       artist: track.artist,
@@ -116,7 +134,7 @@ export class DiscordRpcService {
       artworkUrl: track.artworkUrl,
       durationSeconds,
       elapsedSeconds: presenceElapsed(state.currentTime, durationSeconds),
-      isPlaying: state.status === "playing",
+      isPlaying: presencePlaying(state),
     });
   }
 
@@ -129,14 +147,18 @@ export class DiscordRpcService {
     // state.duration may still be the previous song's here; the stateChange
     // that follows every track change sends the engine's settled duration.
     const durationSeconds = presenceDuration(track);
+    // So may its position and status: another song is about to play from the
+    // start. The same song announced again only had its details corrected.
+    const isAnotherSong = track.id !== this.lastTrackId;
+    this.lastTrackId = track.id;
     this.sendActivity({
       title: track.title,
       artist: track.artist,
       album: track.album,
       artworkUrl: track.artworkUrl,
       durationSeconds,
-      elapsedSeconds: presenceElapsed(state.currentTime, durationSeconds),
-      isPlaying: state.status === "playing",
+      elapsedSeconds: isAnotherSong ? 0 : presenceElapsed(state.currentTime, durationSeconds),
+      isPlaying: isAnotherSong || presencePlaying(state),
     });
   }
 
@@ -146,7 +168,9 @@ export class DiscordRpcService {
       return;
     }
 
-    const isPlaying = state.status === "playing";
+    const isPlaying = presencePlaying(state);
+    const justStarted = this.wasLoading && state.status === "playing";
+    this.wasLoading = state.status === "loading";
     const trackChanged =
       !this.lastActivity ||
       this.lastActivity.title !== state.currentTrack.title ||
@@ -158,7 +182,7 @@ export class DiscordRpcService {
       !this.lastActivity ||
       (currentDuration !== undefined && this.lastActivity.durationSeconds !== currentDuration);
 
-    // Check for user seeking: significant drift (>4s) from expected wall-clock progression
+    // A seek, or a song that took a while to load: the clock is off from where it should be
     const now = Date.now();
     const elapsedRealSec = (now - this.lastSendTimestamp) / 1000;
     const expectedElapsed = (this.lastActivity?.elapsedSeconds ?? 0) + (isPlaying ? elapsedRealSec : 0);
@@ -167,7 +191,10 @@ export class DiscordRpcService {
     // pause in the clock is not a seek, and re-sending there would only throw
     // the bar away.
     const heldAtEnd = currentDuration !== undefined && state.currentTime >= currentDuration - 1;
-    const seekDetected = !heldAtEnd && Math.abs(expectedElapsed - state.currentTime) > 4;
+    const seekDetected =
+      state.status !== "loading" &&
+      !heldAtEnd &&
+      Math.abs(expectedElapsed - state.currentTime) > (justStarted ? MAX_START_DRIFT_S : MAX_DRIFT_S);
 
     if (trackChanged || playStateChanged || seekDetected || durationChanged) {
       this.sendActivity({

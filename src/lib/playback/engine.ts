@@ -22,6 +22,7 @@ export interface PlaybackEvents {
   timeUpdate: { currentTime: number; duration: number };
   queueChange: Track[];
   paletteChange: ArtworkPalette;
+  /** Null when a song starts (see `lyricsLoading`) and when none were found for it. */
   lyricsChange: LyricsData | null;
   /** Next was pressed but nothing is left to play. */
   queueEnd: { autoplay: boolean };
@@ -37,11 +38,22 @@ export interface PlaybackBridge {
 const TICK_MS = 250;
 /** Queue saves are batched: a run of skips writes the (up to 500 track) queue once. */
 const SAVE_DELAY_MS = 1000;
+/** A playing song is heard from about once a second, so this long after Pause it would have been. */
+const PAUSE_ANSWER_MS = 1500;
 const RESTART_THRESHOLD_S = 3;
 const UNAVAILABLE_MESSAGE = "Playback works in the Sonora desktop app.";
 /** A page that never reports back (unavailable video, network trouble) must not leave "Loading…" forever. */
 const LOAD_TIMEOUT_MS = 15_000;
 const LOAD_FAILED_MESSAGE = "YouTube Music couldn't play this song.";
+/** How long that stays up before the next song starts. */
+const FAILED_SKIP_MS = 3000;
+/** Songs in a row that may fail before Sonora stops; by then the songs are rarely the problem. */
+const MAX_FAILED_IN_A_ROW = 3;
+const SEVERAL_FAILED_MESSAGE = "YouTube Music couldn't play the last three songs.";
+/** Seconds into a song by which the length the page shows is surely its own. */
+const LENGTH_SETTLED_S = 5;
+/** Rust's refusal of an id YouTube could never have (ytm.rs). */
+const INVALID_ID = /^invalid video id/;
 /** Taps on next/previous arrive faster than a track can load; see `load`. */
 const SKIP_SETTLE_MS = 400;
 
@@ -70,15 +82,31 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private loadTimer: number | null = null;
   /** The current track's lyrics and artwork colors, for a view opened mid-song. */
   private lyrics: LyricsData | null = null;
+  /** The song `lyrics` is about, or whose lyrics are being looked up. */
+  private lyricsTrackId: string | null = null;
+  private lyricsPending = false;
+  /** Their lookup waits until the page reports how long the song is. */
+  private lyricsAwaitLength = false;
+  /** True when they were looked up before the song's length was known. */
+  private lyricsLengthUnknown = false;
   private palette: ArtworkPalette | null = null;
   /** When the last skip was handled, and the load a run of them is still waiting to send. */
   private lastSkipAt = 0;
   private skipTimer: number | null = null;
   private saveTimer: number | null = null;
+  /** Songs that failed one after another, and the skip past the last of them. */
+  private failedInARow = 0;
+  private failedSkipTimer: number | null = null;
   private lastSentAudioConfigKey: string | null = null;
   private isRepeatingCurrent = false;
-  /** True when currentTrack was restored from storage and has not yet been loaded in the webview. */
+  /** True when the page does not have currentTrack: not played since Sonora opened, or lost with a page that loaded again. */
   private needsInitialLoad = false;
+  /** When Pause was last pressed, until the song is started again. */
+  private pauseAskedAt: number | null = null;
+  /** The song being loaded has to wait for YouTube Music itself, which is still opening. */
+  private pageOpening = false;
+  /** Where the song being loaded starts, until the page has got there. */
+  private startsAt = 0;
 
   constructor(private readonly bridge: PlaybackBridge = ytmBridge) {
     super();
@@ -134,6 +162,11 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     return this.lyrics;
   }
 
+  /** True while the current track's lyrics are still being looked up, rather than missing. */
+  get lyricsLoading(): boolean {
+    return this.lyricsPending;
+  }
+
   /** Colors drawn from the current artwork, for a view opened mid-song. */
   get currentPalette(): ArtworkPalette | null {
     return this.palette;
@@ -172,13 +205,19 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.emit("queueChange", this.queue.all);
   }
 
+  /** The list being played; changes when it is replaced or cleared. */
+  get queueId(): number {
+    return this.queue.id;
+  }
+
   /**
    * Adds the rest of a list that started playing before it finished loading.
-   * Ignored if the user has since moved on to something else.
+   * Ignored if the user has since moved on to something else: the list then
+   * starts with another song or, where the caller kept its `queueId`, has another id.
    */
-  extendQueue(listStart: Track, more: Track[]): void {
-    if (this.queue.all[0]?.id !== listStart.id) return;
-    this.queue.append(more);
+  extendQueue(listStart: Track, more: Track[], queueId?: number): void {
+    if (queueId === undefined ? this.queue.all[0]?.id !== listStart.id : queueId !== this.queue.id) return;
+    this.queue.extend(more);
     this.persistPlaybackState();
     this.emit("queueChange", this.queue.all);
   }
@@ -191,17 +230,23 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     }
     // The page never loaded a track that failed, so "play" would resume whatever it last had.
     if (this.needsInitialLoad || this.state.status === "error") {
-      this.load(this.state.currentTrack);
+      this.loadCurrentTrack();
       return;
     }
-    this.send({ action: this.state.status === "playing" ? "pause" : "play" });
+    if (this.state.status === "playing") {
+      this.pause();
+      return;
+    }
+    this.pauseAskedAt = null;
+    this.send({ action: "play" });
   }
 
   resume(): void {
     if ((this.needsInitialLoad || this.state.status === "error") && this.state.currentTrack) {
-      this.load(this.state.currentTrack);
+      this.loadCurrentTrack();
       return;
     }
+    this.pauseAskedAt = null;
     this.send({ action: "play" });
   }
 
@@ -216,6 +261,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   }
 
   pause(): void {
+    this.pauseAskedAt = performance.now();
     this.send({ action: "pause" });
   }
 
@@ -245,6 +291,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (this.state.isAd) return; // ads play out in full
     const clamped = Math.max(0, Math.min(seconds, this.state.duration || seconds));
     this.setTime(clamped);
+    // Nothing is loaded yet after a launch: the song starts from here once it is played.
+    if (this.needsInitialLoad) return;
     this.send({ action: "seek", value: clamped });
   }
 
@@ -351,6 +399,14 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     }
     // Sign-in status only; it says nothing about playback.
     if (report.reason === "account") return;
+    if (report.reason === "fresh-page") {
+      this.setUpFreshPage(report);
+      return;
+    }
+    if (report.reason === "opening") {
+      this.pageOpening = true;
+      return;
+    }
     // Media keys and the system media controls skip through Sonora's queue.
     if (report.reason === "media-next") {
       this.next();
@@ -360,9 +416,27 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.previous();
       return;
     }
+    if (report.reason === "unplayable") {
+      // One that arrives late says nothing about the song after it.
+      if (report.videoId === this.state.currentTrack?.id && this.state.status !== "error") {
+        this.failLoad(LOAD_FAILED_MESSAGE);
+      }
+      return;
+    }
+    if (report.reason === "offline") {
+      this.waitForConnection(report);
+      return;
+    }
+    if (this.isBesidesTheSong(report)) return;
+    // A song the page has yet to load exists only here: an idle page says nothing about it.
+    if (this.needsInitialLoad && report.paused && report.videoId !== this.state.currentTrack?.id) return;
+    // Nor does a page that has loaded again, before "fresh-page" says that is what it is. Taken
+    // for a pause at 0:00, this stopped the music after about every fourth reload.
+    if (report.reason !== "ended" && report.paused && !report.videoId && report.asked === null) return;
     this.state.isAd = report.ad;
 
     if (report.reason === "ended" && !report.ad) {
+      if (this.wasSentTooEarly(report)) return;
       if (this.state.repeat === "one") {
         this.reloadCurrentTrack();
       } else {
@@ -389,7 +463,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
         // Pre-roll ads play before the requested track starts; suspend load timeout while the ad plays.
         if (this.loadTimer !== null) {
           this.clearLoadTimer();
-          this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
+          this.sendVolume();
         }
       } else {
         // Only the video id identifies a load. Titles repeat across versions of
@@ -400,7 +474,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
           this.isRepeatingCurrent = false;
           this.clearLoadTimer();
           // A load can leave the page on its own saved volume; put ours back.
-          this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
+          this.sendVolume();
         } else if (!this.isRepeatingCurrent && report.videoId && report.title && this.pageIsOnAnotherTrack(report)) {
           this.pendingId = null;
           this.outgoingIds.clear();
@@ -457,6 +531,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (!this.pendingId || report.ad) {
       this.state.status = report.paused ? "paused" : "playing";
       this.state.error = undefined;
+      this.state.offline = false;
+      this.clearFailedSkipTimer();
+      // It really plays, so the songs before it that failed no longer count.
+      if (report.reason === "time" && !report.ad && report.currentTime > 0) this.failedInARow = 0;
       if (!report.ad && report.duration > 0) {
         // Guard against duration jumps caused by YTM's crossfade preloading the
         // next track: its video.duration briefly pollutes live time reports.
@@ -478,10 +556,66 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
           this.setCurrent({ ...current, duration: Math.round(report.duration) }, false);
         }
       }
-      this.setTime(report.ad ? 0 : report.currentTime);
+      // The page reports zero for a moment before it has got to the start asked for.
+      if (report.ad || report.duration > 0) this.startsAt = 0;
+      this.setTime(report.ad ? 0 : report.currentTime || this.startsAt);
+      this.findWaitingLyrics(report);
       if (report.paused) this.stopTicker();
       else this.startTicker();
     }
+    this.emit("stateChange", this.currentState);
+  }
+
+  /**
+   * While a song has failed or the connection is down, YouTube Music's app may
+   * put on songs of its own, and the player keeps sending reports that say
+   * nothing new. Only word that the song itself plays after all counts, or
+   * that the user paused it while waiting.
+   */
+  private isBesidesTheSong(report: YtmState): boolean {
+    if (this.state.status !== "error" && !this.state.offline) return false;
+    if (report.videoId !== this.state.currentTrack?.id) return true;
+    if (report.paused) return !(this.state.offline && report.reason === "pause");
+    return !["play", "track", "time"].includes(report.reason);
+  }
+
+  /**
+   * The page has just loaded and knows neither the volume nor the song. As
+   * Sonora opens that is all there is to it. Later, YouTube Music has reloaded
+   * its page or the user has signed in or out, and the song went with the old
+   * one: it plays on from where it was, or waits there for Play if it was paused.
+   */
+  private setUpFreshPage(report: YtmState): void {
+    this.sendVolume();
+    const track = this.state.currentTrack;
+    const tookTooLong = this.pageOpening && this.state.status === "error";
+    this.pageOpening = false;
+    if (!track || this.needsInitialLoad || (this.state.status === "error" && !tookTooLong)) return;
+    // A page Sonora opened on the song has it already, unless YouTube Music dropped it on the way.
+    if (report.asked === track.id && report.videoId === track.id && !tookTooLong) return;
+    this.state.isAd = false;
+    // Pressed while the page was gone, Pause never reached it, and nothing has been heard of the song since.
+    if (this.pauseAskedAt !== null && this.lastReport.at < this.pauseAskedAt + PAUSE_ANSWER_MS) {
+      this.state.status = "paused";
+      this.stopTicker();
+      this.setTime(this.lastReport.time);
+      this.emit("stateChange", this.currentState);
+    }
+    if (this.state.status === "paused") this.needsInitialLoad = true;
+    // The clock on screen ran on while the page was gone; the last report is where the song got to.
+    else this.load(track, false, false, this.lastReport.time);
+  }
+
+  /** The connection is down: keep the song where it is. The page plays it on by itself (ytm_bridge.js). */
+  private waitForConnection(report: YtmState): void {
+    const track = this.state.currentTrack;
+    if (!track || report.videoId !== track.id) return;
+    this.clearLoadTimer();
+    this.stopTicker();
+    this.state.status = "loading";
+    this.state.offline = true;
+    this.state.error = undefined;
+    if (!this.pendingId) this.setTime(report.currentTime);
     this.emit("stateChange", this.currentState);
   }
 
@@ -494,7 +628,18 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private pageIsOnAnotherTrack(report: YtmState): boolean {
     if (report.videoId === this.state.currentTrack?.id) return false;
     if (this.pendingId !== null && report.videoId && this.outgoingIds.has(report.videoId)) return false;
+    if (this.wasSentTooEarly(report)) return false;
     return this.pendingId === null || report.reason === "track";
+  }
+
+  /**
+   * True while a song is being loaded and the page had not heard of it yet when
+   * it sent this. Such a report is about what came before: the last song's end,
+   * or the song YouTube Music put on after it. On a busy PC it arrives after the
+   * engine has moved on. Taken as an answer it skipped the song just asked for.
+   */
+  private wasSentTooEarly(report: YtmState): boolean {
+    return this.pendingId !== null && report.asked !== undefined && report.asked !== this.pendingId;
   }
 
   /**
@@ -544,21 +689,27 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    * start tracks nobody waits for. The queue and the interface move with every
    * tap, but a run of them loads once, for the track the user stops on.
    */
-  private load(track: Track, fromSkip = false, repeatingCurrent = false): void {
+  private load(track: Track, fromSkip = false, repeatingCurrent = false, at = 0): void {
     const replacedId = this.state.currentTrack?.id;
     if (replacedId && replacedId !== track.id) this.outgoingIds.add(replacedId);
     this.outgoingIds.delete(track.id);
     this.needsInitialLoad = false;
+    this.pauseAskedAt = null;
     this.setCurrent(track, false);
     this.state.status = "loading";
     this.state.error = undefined;
+    this.state.offline = false;
+    this.failedInARow = 0;
+    this.clearFailedSkipTimer();
     this.state.duration = track.duration || 0;
     this.state.audioInfo = null;
-    this.setTime(0);
+    this.startsAt = at;
+    this.setTime(at);
     this.emit("stateChange", this.currentState);
 
     if (!this.bridge.available) {
       this.fail(UNAVAILABLE_MESSAGE);
+      this.lookUp(track);
       return;
     }
     this.isRepeatingCurrent = repeatingCurrent;
@@ -569,7 +720,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     const stillSkipping = fromSkip && Date.now() - this.lastSkipAt < SKIP_SETTLE_MS;
     if (fromSkip) this.lastSkipAt = Date.now();
     if (!stillSkipping) {
-      this.send({ action: "load", value: track.id });
+      this.send(at > 0 ? { action: "loadAt", value: { id: track.id, at } } : { action: "load", value: track.id });
       this.settleOn(track);
       return;
     }
@@ -591,6 +742,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.persistPlaybackState();
     this.emit("trackChange", track);
     this.emit("queueChange", this.queue.all);
+    if (track.id !== this.lyricsTrackId) this.startLyrics(track.id);
     if (settle) this.settleOn(track);
   }
 
@@ -638,8 +790,31 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    */
   private settleOn(track: Track): void {
     storage.addToHistory(track);
-    if (this.lyrics?.trackId === track.id) return;
+    this.lookUp(track);
+  }
+
+  /** The words of the song before must not run on under this one until its own arrive. */
+  private startLyrics(trackId: string): void {
+    this.lyricsTrackId = trackId;
     this.lyrics = null;
+    this.lyricsPending = true;
+    this.lyricsAwaitLength = false;
+    this.emit("lyricsChange", null);
+  }
+
+  /**
+   * Looks up the song restored at launch, so its lyrics and colors are there
+   * before it is played. It has not been played, so it stays out of the history.
+   */
+  lookUpRestoredTrack(): void {
+    if (!this.needsInitialLoad || !this.state.currentTrack) return;
+    this.startLyrics(this.state.currentTrack.id);
+    this.lookUp(this.state.currentTrack);
+  }
+
+  private lookUp(track: Track): void {
+    // Found without the song's length, they can be the wrong version's, and lack times: look again.
+    if (this.lyrics?.trackId === track.id && (this.lyrics.isSynced || !this.lyricsLengthUnknown)) return;
     // Both arrive late. A reply for a track that has since been left behind
     // would put the wrong words and the wrong colors on screen.
     const stillCurrent = () => this.state.currentTrack?.id === track.id;
@@ -648,9 +823,27 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.palette = palette;
       this.emit("paletteChange", palette);
     });
+    // A song's length tells which version it is, and so whose lyrics fit. Songs
+    // from Home come without one; the page reports it once they load.
+    if (track.duration > 0 || !this.bridge.available || this.needsInitialLoad) this.findLyrics(track);
+    else this.lyricsAwaitLength = true;
+  }
+
+  private findWaitingLyrics(report: YtmState): void {
+    const track = this.state.currentTrack;
+    if (!this.lyricsAwaitLength || !track || report.ad) return;
+    if (track.duration > 0) this.findLyrics(track);
+    // A song YouTube Music moved to by itself may never get a "track" report.
+    else if (report.currentTime > LENGTH_SETTLED_S) this.findLyrics({ ...track, duration: Math.round(this.state.duration) });
+  }
+
+  private findLyrics(track: Track): void {
+    this.lyricsAwaitLength = false;
+    this.lyricsLengthUnknown = !(track.duration > 0);
     lyricsService.getLyrics(track).then((lyrics) => {
-      if (!stillCurrent()) return;
+      if (this.state.currentTrack?.id !== track.id) return;
       this.lyrics = lyrics;
+      this.lyricsPending = false;
       this.emit("lyricsChange", lyrics);
     });
   }
@@ -663,17 +856,35 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     });
   }
 
+  private sendVolume(): void {
+    this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
+  }
+
   private send(command: YtmCommand): void {
     if (!this.bridge.available) return;
     this.bridge.control(command).catch((err) => {
       // Only a failed load leaves nothing to play. A dropped play, seek or volume
       // command must not replace a working player with an error.
-      if (command.action === "load" && this.pendingId === command.value) {
-        this.fail(err);
+      const loading =
+        command.action === "load" ? command.value : command.action === "loadAt" ? command.value.id : undefined;
+      if (loading !== undefined && loading === this.pendingId) {
+        if (typeof err === "string" && INVALID_ID.test(err)) this.failLoad(LOAD_FAILED_MESSAGE);
+        else this.fail(err);
       } else {
         console.warn(`[PlaybackEngine] "${command.action}" command failed`, err);
       }
     });
+  }
+
+  /**
+   * Loads the current song again after it failed, or for the first time into
+   * this page, from where the bar is. One that had run to its end starts over.
+   */
+  private loadCurrentTrack(): void {
+    if (!this.state.currentTrack) return;
+    const { currentTime, duration } = this.state;
+    const atEnd = duration > 0 && currentTime >= duration - 1;
+    this.load(this.state.currentTrack, false, false, this.needsInitialLoad && !atEnd ? currentTime : 0);
   }
 
   private reloadCurrentTrack(): void {
@@ -684,7 +895,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private armLoadTimer(trackId: string): void {
     this.clearLoadTimer();
     this.loadTimer = window.setTimeout(() => {
-      if (this.pendingId === trackId) this.fail(LOAD_FAILED_MESSAGE);
+      if (this.pendingId !== trackId) return;
+      // Not the song's fault; it is tried again once YouTube Music is there.
+      if (this.pageOpening) this.fail(LOAD_FAILED_MESSAGE);
+      else this.failLoad(LOAD_FAILED_MESSAGE);
     }, LOAD_TIMEOUT_MS);
   }
 
@@ -702,6 +916,39 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     }
   }
 
+  private clearFailedSkipTimer(): void {
+    if (this.failedSkipTimer !== null) {
+      window.clearTimeout(this.failedSkipTimer);
+      this.failedSkipTimer = null;
+    }
+  }
+
+  /**
+   * The current song cannot be played. Says so for a moment and moves on, so
+   * one broken song does not end the music. After a few in a row it stops:
+   * running through the rest of the queue would not help either. Nor does it
+   * while the PC is offline.
+   */
+  private failLoad(message: string): void {
+    this.fail(message);
+    this.failedInARow += 1;
+    const hasNext = this.queue.upcoming.length > 0 || (this.state.repeat === "all" && this.queue.all.length > 1);
+    if (!hasNext || this.state.repeat === "one" || !navigator.onLine) return;
+    if (this.failedInARow >= MAX_FAILED_IN_A_ROW) {
+      this.state.error = SEVERAL_FAILED_MESSAGE;
+      this.emit("stateChange", this.currentState);
+      return;
+    }
+    this.failedSkipTimer = window.setTimeout(() => {
+      this.failedSkipTimer = null;
+      const next = this.queue.next(this.state.repeat);
+      if (!next) return;
+      const failed = this.failedInARow;
+      this.load(next);
+      this.failedInARow = failed;
+    }, FAILED_SKIP_MS);
+  }
+
   private fail(err: unknown): void {
     console.error("[PlaybackEngine]", err);
     this.pendingId = null;
@@ -711,7 +958,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.clearSkipTimer();
     this.stopTicker();
     this.state.status = "error";
+    this.state.offline = false;
     this.state.error = typeof err === "string" ? err : "YouTube Music did not respond.";
+    if (this.lyricsAwaitLength && this.state.currentTrack) this.findLyrics(this.state.currentTrack);
     this.emit("stateChange", this.currentState);
   }
 

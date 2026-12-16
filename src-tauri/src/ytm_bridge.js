@@ -4,6 +4,23 @@
   if (location.hostname !== "music.youtube.com" || window.top !== window) return;
   if (window.__sonoraBridge) return;
 
+  // YouTube Music reloads this page by itself at times, for one when its
+  // session check, every two minutes while signed in, asks for it. It would
+  // then start the song in the address over, at full volume, even if Sonora is
+  // paused. Leave for the start page, which plays nothing. Once that is ready
+  // Sonora puts its song back (setUpFreshPage in engine.ts).
+  //
+  // The start page is the one Sonora opens (START_PAGE in ytm.rs); Sonora also
+  // opens it in place of YouTube Music's Home, so "/" leads there.
+  const START_PATH = "/moods_and_genres";
+  const navigations = performance.getEntriesByType ? performance.getEntriesByType("navigation") : [];
+  const hasSong = location.pathname !== "/" && location.pathname !== START_PATH;
+  if (navigations.length > 0 && navigations[0].type === "reload" && hasSong) {
+    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("Leaving this page", "AbortError"));
+    location.replace("/");
+    return;
+  }
+
   // While a track is playing the page keeps a beforeunload handler, so every
   // navigation raises the browser's "Leave site?" confirmation. This window is
   // hidden, so that prompt is invisible: it simply freezes the page, and the
@@ -34,15 +51,30 @@
     }
   }
 
+  // With Premium, YouTube Music puts its own next song behind the one playing
+  // ten seconds before the end, and the player runs straight into it. Told that
+  // the player cannot do that, it waits for the end as it does without Premium.
+  // Its app copies the player's functions the moment they are there, so the
+  // answer is in place before the player is.
+  Object.defineProperty(HTMLElement.prototype, "supportsGaplessAudio", {
+    configurable: true,
+    get: () => () => false,
+    set() {},
+  });
+
   const TIME_REPORT_INTERVAL_MS = 1000;
   const VIDEO_LOOKUP_INTERVAL_MS = 500;
   const ACCOUNT_LOOKUP_ATTEMPTS = 60;
   // The page updates mediaSession metadata shortly after the track switches.
   const METADATA_SETTLE_MS = 600;
   const AUDIO_CONFIG_STORAGE_KEY = "sonora:audio_config";
+  const VOLUME_STORAGE_KEY = "sonora:volume";
   const MAX_TRACK_META_CACHE = 50;
   const STALL_FALLBACK_MS = 4000;
   const RECOVERY_WINDOW_MS = 8000;
+  const ENGINE_RETRY_MS = 3000;
+  /** What the browser adds to the name Windows gives a Bluetooth or USB device. */
+  const DEVICE_NOTE = /^ \((?:Bluetooth|[0-9a-f]{4}:[0-9a-f]{4})\)$/i;
 
   const QUALITY_MODES = new Set(["saver", "balanced", "high", "lossless"]);
   const ENHANCEMENT_PROFILES = new Set(["off", "clarity", "warm", "bass", "vocal"]);
@@ -54,9 +86,33 @@
     vocal: [-1.5, -2.0, 2.2, 2.8, 1.5],
   };
 
+  const loadStoredVolume = () => {
+    try {
+      const saved = parseFloat(localStorage.getItem(VOLUME_STORAGE_KEY));
+      return saved >= 0 && saved <= 1 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  };
+
+  const saveVolume = (level) => {
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(level));
+    } catch {
+      // Storage may be blocked in restricted contexts.
+    }
+  };
+
   let video = null;
   let lastTimeReport = 0;
   let lastLoadedVideoId = null;
+  /**
+   * The song Sonora last asked for, until it has ended. Every report carries
+   * it: the engine's answers reach this page late when the PC is busy, and it
+   * has to tell what was sent before its latest song got here from what was
+   * sent after. A page that opens on a song was sent there by Sonora.
+   */
+  let askedVideoId = new URLSearchParams(location.search).get("v");
   let loadGeneration = 0;
   let lastAppliedGainDb = null;
   let audioGraph = null;
@@ -67,9 +123,10 @@
   /**
    * The volume Sonora last commanded. Used to detect and cancel YTM's
    * crossfade, which ramps video.volume down in the last few seconds of
-   * a track without Sonora's knowledge.
+   * a track without Sonora's knowledge. Kept across page loads: the page's own
+   * setting is full volume, and a song can start before Sonora says otherwise.
    */
-  let lastSonoraVolume = 1.0;
+  let lastSonoraVolume = loadStoredVolume();
   const trackAudioMeta = new Map();
   const trackQualityOverride = new Map();
   /*
@@ -496,6 +553,43 @@
     }
   };
 
+  // YouTube Music's app puts its own next song on when one has ended: as a rule
+  // within a second, but when its list has run out it waits for more first, and
+  // its pick then replaced Sonora's next song seconds after that had started.
+  // Silence cannot bring that song back, so the app's picks are held here, on
+  // the one function it loads songs with. When Sonora leaves the choice to
+  // YouTube Music ("next"), the pick it has made is put on, or the one it makes
+  // then. The app copies the player's functions the moment they are there, which
+  // is why this is in place before the player is.
+  const APP_LOAD = "loadVideoByPlayerVars";
+  let heldPick = null;
+  let mayPick = false;
+  const isOwnPick = (vars) => {
+    const id = vars && (vars.video_id || vars.videoId);
+    if (!id || allowedVideoId === null || id === allowedVideoId || id === askedVideoId) return false;
+    // A page that was opened on a song may put on another version of it.
+    const opening = loadGeneration === 0 && song.videoId === null;
+    return !opening;
+  };
+  Object.defineProperty(HTMLElement.prototype, APP_LOAD, {
+    configurable: true,
+    get: () => undefined,
+    set(load) {
+      const guarded = function (...args) {
+        if (isOwnPick(args[0])) {
+          if (!mayPick) {
+            heldPick = holdingAfterEnd ? () => load.apply(this, args) : null;
+            return undefined;
+          }
+          mayPick = false;
+        }
+        return load.apply(this, args);
+      };
+      const value = typeof load === "function" ? guarded : load;
+      Object.defineProperty(this, APP_LOAD, { configurable: true, enumerable: true, writable: true, value });
+    },
+  });
+
   const getTrackAudioMeta = (videoId) => {
     if (!videoId) return null;
     let meta = trackAudioMeta.get(videoId) || null;
@@ -578,6 +672,7 @@
     const p = player();
     if (p && typeof p.loadVideoById === "function") {
       p.loadVideoById(videoId, resumeAt);
+      checkLoadLater();
     } else if (video.src) {
       try {
         video.load();
@@ -586,6 +681,192 @@
       } catch {}
     }
     return true;
+  };
+
+  // ── Songs that cannot play, and network drops ──────────────
+  // The player says at once when a song is unavailable, and Sonora skips it.
+  // Without internet it stays quiet for ten seconds and then reports an error
+  // of another kind, after which YouTube Music's app may start skipping
+  // through songs of its own. A song that runs dry mid-way resumes by itself
+  // after a short drop, but stays stuck after a longer one.
+  //
+  // So once a song is stuck, the bridge checks whether YouTube Music can be
+  // reached at all. If not, it tells Sonora, holds the song, and plays on from
+  // the same spot when the connection is back.
+
+  /** The player's error for a failed connection; the others are about the song. */
+  const CONNECTION_ERROR = 5;
+  const REACH_URL = "/generate_204";
+  const REACH_TIMEOUT_MS = 4000;
+  /** Asked well before quality is stepped down, so a drop is usually known by then. */
+  const REACH_CHECK_MS = 1500;
+  const LOAD_CHECK_MS = 5000;
+  /** How long a song may sit still with nothing arriving before it is loaded again. */
+  const FROZEN_MS = 15000;
+  const RETRY_DELAYS_MS = [2000, 3000, 5000, 10000, 15000];
+
+  /** The song Sonora chose: where it has got to, or was asked to start. */
+  const song = { videoId: null, at: 0, retried: false };
+  /** Set while there is no connection: what to play on with, and whether Sonora still wants it playing. */
+  let offline = null;
+  let loadCheckTimer = null;
+
+  const reachable = async () => {
+    if (navigator.onLine === false) return false;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REACH_TIMEOUT_MS);
+    try {
+      // Any answer at all means YouTube Music was reached.
+      await fetch(REACH_URL, { cache: "no-store", credentials: "omit", signal: abort.signal });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const forgetDrop = () => {
+    if (offline) clearTimeout(offline.timer);
+    offline = null;
+  };
+
+  /** Sonora picked a song, or took over the one the page is on. */
+  const followSong = (videoId, at) => {
+    forgetDrop();
+    clearTimeout(loadCheckTimer);
+    song.videoId = videoId;
+    song.at = at;
+    song.retried = false;
+  };
+
+  /** Plays Sonora's song from where it had got to. */
+  const playSongOn = () => {
+    const { videoId, at } = song;
+    const p = player();
+    if (!videoId || !p || typeof p.loadVideoById !== "function") return;
+    loadGeneration += 1;
+    allowedVideoId = videoId;
+    handoverFrom = undefined;
+    p.loadVideoById(videoId, at);
+    enforceSilence();
+    checkLoadLater();
+  };
+
+  const checkConnection = async () => {
+    const drop = offline;
+    if (!drop) return;
+    clearTimeout(drop.timer);
+    const up = await reachable();
+    // The song resumed by itself, or Sonora moved on, while the check was under way.
+    if (offline !== drop || !drop.resume) return;
+    if (up) {
+      forgetDrop();
+      playSongOn();
+      return;
+    }
+    if (!drop.told) {
+      drop.told = true;
+      send("offline");
+    }
+    drop.timer = setTimeout(checkConnection, RETRY_DELAYS_MS[Math.min(drop.tries, RETRY_DELAYS_MS.length - 1)]);
+    drop.tries += 1;
+  };
+  window.addEventListener("online", checkConnection);
+
+  const holdForConnection = () => {
+    if (offline || !song.videoId) return;
+    offline = { resume: true, told: true, tries: 0, timer: null };
+    clearStallTimer();
+    clearTimeout(loadCheckTimer);
+    recoveringTrack = null;
+    // The drop was to blame, not the quality the song was playing at.
+    if (trackQualityOverride.delete(song.videoId)) trackAudioMeta.delete(song.videoId);
+    // A song that already plays keeps what it has buffered. One that never
+    // loaded is stopped, or the page moves on to songs of its own.
+    const p = player();
+    if (p && typeof p.stopVideo === "function" && !(video && video.readyState > 0)) p.stopVideo();
+    send("offline");
+    void checkConnection();
+  };
+
+  /** A song that has not started after a few seconds: is it the connection? */
+  const checkLoadLater = () => {
+    clearTimeout(loadCheckTimer);
+    const generation = loadGeneration;
+    const waiting = () =>
+      loadGeneration === generation && !offline && !isAdPlaying() && !(video && video.readyState > 0);
+    loadCheckTimer = setTimeout(async () => {
+      if (waiting() && !(await reachable()) && waiting()) holdForConnection();
+    }, LOAD_CHECK_MS);
+  };
+
+  const onPlayerError = async (event) => {
+    const code = event && typeof event === "object" ? event.data : event;
+    const generation = loadGeneration;
+    // Errors in songs YouTube Music picked itself are its own business.
+    if (offline || isAdPlaying() || !song.videoId || currentVideoId() !== song.videoId) return;
+    if (code === CONNECTION_ERROR) {
+      const up = await reachable();
+      if (offline || loadGeneration !== generation) return;
+      if (!up) return holdForConnection();
+      if (!song.retried) {
+        song.retried = true;
+        return playSongOn();
+      }
+    }
+    send("unplayable");
+  };
+
+  const bufferedEnd = () => {
+    try {
+      return video.buffered.length > 0 ? video.buffered.end(video.buffered.length - 1) : 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  /** Where the song being watched by the stall timer ran dry. */
+  let stalledAt = null;
+
+  /** The song ran dry: find out why, and get it going again if it stays stuck. */
+  const watchStall = () => {
+    if (!video || video.paused || isAdPlaying() || offline) return;
+    // The element keeps announcing the same stall; starting over each time would never finish.
+    if (stallTimer !== null && stalledAt === video.currentTime) return;
+    clearStallTimer();
+    const element = video;
+    const videoId = currentVideoId();
+    const at = (stalledAt = element.currentTime);
+    const stuck = () =>
+      video === element && !offline && !element.paused && !isAdPlaying() && element.currentTime === at &&
+      currentVideoId() === videoId;
+    const later = (delay, next) => {
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (stuck()) next();
+      }, delay);
+    };
+
+    const loadAgainIfFrozen = (had) =>
+      later(FROZEN_MS, () => {
+        const has = bufferedEnd();
+        // Slow, but arriving: loading again would only throw it away.
+        if (has > had) loadAgainIfFrozen(has);
+        else if (!onForeignSong()) playSongOn();
+      });
+
+    later(REACH_CHECK_MS, () => {
+      if (!onForeignSong()) {
+        if (navigator.onLine === false) return holdForConnection();
+        void reachable().then((up) => {
+          if (!up && stuck()) holdForConnection();
+        });
+      }
+      later(STALL_FALLBACK_MS - REACH_CHECK_MS, () => {
+        if (!recoverWithBestAvailableQuality("stall")) loadAgainIfFrozen(bufferedEnd());
+      });
+    });
   };
 
   // ── Web Audio Mastering & Clarity Chain ────────────────────
@@ -610,19 +891,124 @@
     }
   };
 
+  /**
+   * The audio engine (AudioContext and its chain) each player element is wired
+   * to. YouTube Music can swap in a new <video> at a song change, and the old
+   * element's engine never stops by itself: after a night there were 45, each
+   * with its own audio thread.
+   *
+   * An element can be wired only once, ever, so closing its engine would leave
+   * it silent for good if the page brings it back. The engine of a swapped-out
+   * element therefore only sleeps, and is closed once the element is gone.
+   */
+  const audioGraphs = new WeakMap();
+
+  const quietly = (run) => {
+    try {
+      Promise.resolve(run()).catch(() => {});
+    } catch {}
+  };
+  const closeEngine = (ctx) => {
+    if (typeof ctx.close === "function" && ctx.state !== "closed") quietly(() => ctx.close());
+  };
+  const goneElements = typeof FinalizationRegistry === "function" ? new FinalizationRegistry(closeEngine) : null;
+
+  const sleepEngine = (graph) => {
+    if (graph.asleep || typeof graph.ctx.suspend !== "function") return;
+    graph.asleep = true;
+    quietly(() => graph.ctx.suspend());
+  };
+  const wakeEngine = (graph) => {
+    // Not by state alone: an engine told to sleep a moment ago still says "running".
+    if ((!graph.asleep && graph.ctx.state !== "suspended") || typeof graph.ctx.resume !== "function") return;
+    graph.asleep = false;
+    quietly(() => graph.ctx.resume());
+  };
+
+  /*
+   * ── Output device ─────────────────────────────────────────────────────────
+   * The device picked in Sonora, by the name Windows shows for it, or null to
+   * play wherever Windows plays. Only this page's sound goes there: Windows'
+   * own per-app setting covers every app built on WebView2, as they all play
+   * through the same program. Sonora lets this page see the devices once one is
+   * picked (page_output.rs).
+   *
+   * While that device is switched off the music plays on the default one, and
+   * it goes back as soon as the device is there again.
+   */
+  let outputName = null;
+  /** The page's own id for that device while it is connected, or "" for the default. */
+  let outputId = "";
+  let watchingDevices = false;
+  let engineRetry = null;
+  let lastEngineRestart = -Infinity;
+
+  const findOutput = async () => {
+    if (!outputName) return { id: "", outcome: "default" };
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter((device) => device.kind === "audiooutput");
+    if (outputs.length > 0 && !outputs.some((device) => device.label)) return { id: "", outcome: "hidden" };
+    const picked = outputs.find(
+      ({ label }) =>
+        label === outputName || (label.startsWith(outputName) && DEVICE_NOTE.test(label.slice(outputName.length)))
+    );
+    return picked ? { id: picked.deviceId, outcome: "playing" } : { id: "", outcome: "waiting" };
+  };
+
+  const playOnOutput = async () => {
+    const target = audioGraph ? audioGraph.ctx : video;
+    if (target && typeof target.setSinkId === "function" && target.sinkId !== outputId) {
+      await target.setSinkId(outputId);
+    }
+    if (audioGraph) wakeEngine(audioGraph);
+  };
+
+  /** One at a time, so that the device found last is the one that stays. */
+  let outputWork = Promise.resolve();
+  const updateOutput = () => {
+    const work = async () => {
+      const { id, outcome } = await findOutput();
+      outputId = id;
+      await playOnOutput();
+      return outcome;
+    };
+    outputWork = outputWork.then(work, work);
+    return outputWork;
+  };
+
+  /**
+   * An engine stops when its device goes away or fails, and stays stopped. This
+   * starts it again, on the default device if need be. Not at once each time: a
+   * device that keeps failing would have it restart without end.
+   */
+  const restartEngine = () => {
+    clearTimeout(engineRetry);
+    const restart = () => {
+      lastEngineRestart = Date.now();
+      quietly(updateOutput);
+    };
+    const wait = lastEngineRestart + ENGINE_RETRY_MS - Date.now();
+    if (wait > 0) engineRetry = setTimeout(restart, wait);
+    else restart();
+  };
+
   const ensureAudioGraph = (element) => {
     if (audioGraph || audioGraphFailed || !element) return audioGraph;
     if (!needsDsp() || !isSafeAudioSource(element)) return null;
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (typeof AudioCtx !== "function") return null;
 
+    let ctx = null;
+    let source = null;
     try {
-      const ctx = new AudioCtx({ latencyHint: "playback" });
+      ctx = new AudioCtx(outputId ? { latencyHint: "playback", sinkId: outputId } : { latencyHint: "playback" });
+      if (typeof ctx.addEventListener === "function") ctx.addEventListener("error", restartEngine);
       if (typeof ctx.createMediaElementSource !== "function") {
         audioGraphFailed = true;
+        closeEngine(ctx);
         return null;
       }
-      const source = ctx.createMediaElementSource(element);
+      source = ctx.createMediaElementSource(element);
       const highpass = ctx.createBiquadFilter();
       highpass.type = "peaking";
       highpass.frequency.value = 26;
@@ -666,10 +1052,14 @@
       normGain.connect(limiter);
       limiter.connect(ctx.destination);
 
-      audioGraph = { ctx, element, source, highpass, eq, normGain, limiter };
+      audioGraph = { ctx, element, source, highpass, eq, normGain, limiter, asleep: false };
+      audioGraphs.set(element, audioGraph);
+      if (goneElements) goneElements.register(element, ctx);
       return audioGraph;
     } catch {
       audioGraphFailed = true;
+      // Nothing plays through an engine the element was never wired to.
+      if (ctx && !source) closeEngine(ctx);
       return null;
     }
   };
@@ -682,9 +1072,7 @@
       return;
     }
 
-    if (graph.ctx.state === "suspended" && typeof graph.ctx.resume === "function") {
-      graph.ctx.resume().catch(() => {});
-    }
+    wakeEngine(graph);
 
     const now = typeof graph.ctx.currentTime === "number" ? graph.ctx.currentTime : 0;
     const lossless = audioConfig.quality === "lossless";
@@ -801,6 +1189,7 @@
         volume: video ? video.volume : 1,
         muted: video ? video.muted : false,
         ad: isAdPlaying(),
+        asked: askedVideoId,
         signedIn: !!(window.ytcfg && window.ytcfg.get && window.ytcfg.get("LOGGED_IN")),
         audioInfo: buildAudioInfo(videoId),
       },
@@ -831,13 +1220,11 @@
     };
   }
 
-  const attach = (element) => {
-    if (video === element) return;
-    video = element;
-    audioGraph = null;
-    audioGraphFailed = false;
-    lastProgressTime = -1;
-    clearStallTimer();
+  /** Elements that already have the listeners below; the page can bring an old one back. */
+  const listenedElements = new WeakSet();
+  const listenTo = (element) => {
+    if (listenedElements.has(element)) return;
+    listenedElements.add(element);
     for (const type of ["play", "pause", "seeked"]) {
       element.addEventListener(type, () => {
         if (type === "play") {
@@ -879,6 +1266,7 @@
       }
       if (video && !isAdPlaying()) {
         holdingAfterEnd = true;
+        askedVideoId = null;
         enforceSilence();
         video.pause();
       }
@@ -902,21 +1290,12 @@
       }
       send("play");
     });
-    const scheduleStallCheck = () => {
-      if (element.paused || isAdPlaying()) return;
-      const vid = currentVideoId();
-      if (!vid || !nextFallbackQuality(trackQualityOverride.get(vid) || audioConfig.quality)) return;
-      clearStallTimer();
-      const stalledAt = element.currentTime;
-      stallTimer = setTimeout(() => {
-        stallTimer = null;
-        if (!element.paused && !isAdPlaying() && element.currentTime === stalledAt) {
-          recoverWithBestAvailableQuality("stall");
-        }
-      }, STALL_FALLBACK_MS);
-    };
-    element.addEventListener("waiting", scheduleStallCheck);
-    element.addEventListener("stalled", scheduleStallCheck);
+    // Moved while it waits for data, a song does not say "waiting" again.
+    for (const type of ["waiting", "stalled", "seeking"]) {
+      element.addEventListener(type, () => {
+        if (element === video) watchStall();
+      });
+    }
     element.addEventListener("error", () => {
       if (!isAdPlaying()) {
         recoverWithBestAvailableQuality("error");
@@ -952,7 +1331,13 @@
     element.addEventListener("timeupdate", () => {
       if (element.currentTime !== lastProgressTime) {
         lastProgressTime = element.currentTime;
-        clearStallTimer();
+        // With data to play, so not just a seek while the song is stuck.
+        if (element.readyState > 2) {
+          clearStallTimer();
+          if (element === video && !isAdPlaying() && !onForeignSong()) {
+            followSong(currentVideoId(), element.currentTime);
+          }
+        }
       }
       const now = Date.now();
       if (now - lastTimeReport >= TIME_REPORT_INTERVAL_MS) {
@@ -960,8 +1345,24 @@
         send("time");
       }
     });
+  };
+
+  const attach = (element) => {
+    if (video === element) return;
+    video = element;
+    // Before anything else: building a sound engine below takes a moment, and
+    // until it is done the element plays past it.
+    enforceSilence();
+    if (Math.abs(element.volume - lastSonoraVolume) > 0.015) element.volume = lastSonoraVolume;
+    if (audioGraph) sleepEngine(audioGraph);
+    audioGraph = audioGraphs.get(element) ?? null;
+    audioGraphFailed = false;
+    lastProgressTime = -1;
+    clearStallTimer();
+    listenTo(element);
     applyPlayerQuality();
     syncAudioGraph();
+    quietly(playOnOutput);
     // Decide now whether this element may be heard, not at its next event.
     enforceSilence();
     send("ready");
@@ -977,9 +1378,14 @@
   // with the plain DOM addEventListener that never hears them, so wait for the
   // player (getVideoData) and listen again whenever its addEventListener changes.
   const watchedPlayers = new WeakMap();
+  let saidFresh = false;
   const watchPlayer = () => {
     const p = player();
     if (!p || typeof p.getVideoData !== "function" || typeof p.addEventListener !== "function") return;
+    if (!saidFresh) {
+      saidFresh = true;
+      send("fresh-page");
+    }
     if (watchedPlayers.get(p) === p.addEventListener) return;
     watchedPlayers.set(p, p.addEventListener);
     for (const type of ["onVideoDataChange", "onStateChange"]) {
@@ -987,6 +1393,9 @@
         p.addEventListener(type, () => enforceSilence());
       } catch {}
     }
+    try {
+      p.addEventListener("onError", onPlayerError);
+    } catch {}
   };
 
   // The app keeps looking for the <video> element to handle creation or replacement.
@@ -1193,7 +1602,21 @@
     request(id, request) {
       catalogRequest(id, request);
     },
-    exec(action, value) {
+    /**
+     * Plays on the output device called `name`, or on the default for null.
+     * Resolves to "playing" (on it), "waiting" (until it is connected),
+     * "default", or "hidden" when the browser does not tell the devices apart.
+     */
+    output(name) {
+      outputName = typeof name === "string" && name ? name : null;
+      if (outputName && !watchingDevices && navigator.mediaDevices) {
+        watchingDevices = true;
+        navigator.mediaDevices.addEventListener("devicechange", () => quietly(updateOutput));
+      }
+      return updateOutput();
+    },
+    /** `at` is where a loaded song starts, in seconds; it starts from the beginning without it. */
+    exec(action, value, at) {
       if (BLOCKED_DURING_AD.has(action) && isAdPlaying()) {
         send("blocked-ad");
         return;
@@ -1211,10 +1634,23 @@
       };
       switch (action) {
         case "play":
+          if (offline) {
+            offline.resume = true;
+            offline.told = false;
+            void checkConnection();
+            break;
+          }
           syncAudioGraph();
           if (!resumeChosenSong() && video) video.play().catch(() => send("blocked"));
           break;
         case "pause":
+          // Still paused when the connection is back; Play picks it up then.
+          if (offline) {
+            offline.resume = false;
+            clearTimeout(offline.timer);
+            // A song that never started has nothing to pause, so nothing reports it.
+            if (!video || video.paused) send("pause");
+          }
           if (video) video.pause();
           break;
         case "toggle":
@@ -1231,15 +1667,24 @@
           if (typeof value === "string") {
             loadGeneration += 1;
             lastLoadedVideoId = value;
+            askedVideoId = value;
+            heldPick = null;
+            mayPick = false;
             // Only this song may sound. If the page swaps it for another id,
             // Sonora's engine adopts that one with "adopt".
             allowedVideoId = value;
             handoverFrom = undefined;
+            const startAt = typeof at === "number" && at > 0 ? at : 0;
+            followSong(value, startAt);
             try {
               window.history.replaceState(null, "", "/watch?v=" + encodeURIComponent(value));
             } catch {}
-            if (p && typeof p.loadVideoById === "function") p.loadVideoById(value);
-            else location.assign("/watch?v=" + encodeURIComponent(value));
+            if (!p || typeof p.loadVideoById !== "function") {
+              send("opening");
+              location.assign("/watch?v=" + encodeURIComponent(value) + (startAt ? "&t=" + Math.floor(startAt) : ""));
+            } else if (startAt) p.loadVideoById(value, startAt);
+            else p.loadVideoById(value);
+            checkLoadLater();
           }
           break;
         case "next":
@@ -1247,6 +1692,8 @@
           // already moved on to its pick (held silent since the song ended),
           // that is the song: play it rather than skip past it.
           loadGeneration += 1;
+          askedVideoId = null;
+          followSong(null, 0);
           if (onForeignSong()) {
             allowedVideoId = currentVideoId();
             handoverFrom = undefined;
@@ -1254,11 +1701,22 @@
             break;
           }
           handoverFrom = currentVideoId();
+          if (heldPick) {
+            const putOn = heldPick;
+            heldPick = null;
+            putOn();
+            break;
+          }
+          mayPick = true;
           if (p && typeof p.nextVideo === "function") p.nextVideo();
           else clickButton("ytmusic-player-bar .next-button");
           break;
         case "previous":
           loadGeneration += 1;
+          askedVideoId = null;
+          heldPick = null;
+          mayPick = true;
+          followSong(null, 0);
           handoverFrom = currentVideoId();
           if (p && typeof p.previousVideo === "function") p.previousVideo();
           else clickButton("ytmusic-player-bar .previous-button");
@@ -1269,14 +1727,19 @@
           if (typeof value === "string") {
             allowedVideoId = value;
             handoverFrom = undefined;
+            followSong(value, 0);
           }
           break;
         case "seek":
-          if (video && typeof value === "number") video.currentTime = value;
+          if (video && typeof value === "number") {
+            video.currentTime = value;
+            song.at = value;
+          }
           break;
         case "volume":
           if (typeof value === "number") {
             lastSonoraVolume = value;
+            saveVolume(value);
             // Keep the page's own volume slider in sync with the element.
             if (p && typeof p.setVolume === "function") p.setVolume(Math.round(value * 100));
             if (video) video.volume = value;
@@ -1300,4 +1763,9 @@
       enforceSilence();
     },
   });
+
+  // Sonora asked for a song before YouTube Music was there, so ytm.rs opened the
+  // page on it, always with a start time: it waits for the page, not only for itself.
+  const openedForSong = askedVideoId && new URLSearchParams(location.search).has("t");
+  if (openedForSong && typeof player()?.loadVideoById !== "function") send("opening");
 })();

@@ -145,6 +145,8 @@ function init(): void {
   storage.on("settingsChange", (nextSettings) => syncThemeAccent(nextSettings));
   playerEngine.on("trackChange", (track) => ambientArtwork.set(track?.artworkUrl || null));
   ambientArtwork.set(playerEngine.currentTrack?.artworkUrl || null);
+  // Everything that shows them is listening by now.
+  playerEngine.lookUpRestoredTrack();
 
   // Artwork that fails to load shows the placeholder instead of a broken image
   document.addEventListener(

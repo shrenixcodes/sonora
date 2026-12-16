@@ -14,6 +14,7 @@
   --color-text-secondary: #A9A3B3;
   --color-text-tertiary: #736D7E;
   background: var(--color-bg);
+  border-radius: calc(var(--radius-2xl) - 1px);
   overflow: hidden;
   animation: fadeIn var(--duration-normal) var(--ease-out);
   /* Lyrics scale with their column (cqi), so they fill it at any window size. */
@@ -208,8 +209,8 @@
 .now-playing__art-wrapper {
   width: 100%;
   aspect-ratio: 1;
-  max-width: min(500px, calc(var(--frame-h) * 0.46));
-  max-width: min(500px, calc(100cqh - 130px));
+  max-width: min(475px, calc(var(--frame-h) * 0.437));
+  max-width: min(475px, calc((100cqh - 130px) * 0.95));
   border-radius: var(--radius-2xl);
   overflow: hidden;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -439,6 +440,11 @@
   color: var(--color-text-tertiary);
 }
 
+/* Most lookups take a moment; only a slow one is worth a word. */
+.lyrics__empty--loading {
+  animation: fadeIn var(--duration-normal) var(--ease-out) 400ms backwards;
+}
+
 /* ── Lyrics Off: centered enlarged artwork stage ─────────── */
 
 .now-playing[data-lyrics-size="off"] .now-playing__lyrics {
@@ -449,16 +455,36 @@
   grid-template-columns: 1fr;
   align-items: center;
   justify-items: center;
+  /* Reaches up behind the top bar: its buttons sit at the sides, and the cover
+     needs the height in the middle. */
+  margin-top: calc(-36px - var(--space-4));
+}
+
+.now-playing[data-lyrics-size="off"] .now-playing__topbar {
+  position: relative;
+  z-index: 1;
 }
 
 .now-playing[data-lyrics-size="off"] .now-playing__left {
-  max-width: 560px;
+  max-width: 572px;
   margin: 0 auto;
 }
 
 .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
-  max-width: min(520px, calc(var(--frame-h) * 0.56));
-  max-width: min(520px, calc(100cqh - 120px));
+  max-width: min(572px, calc(var(--frame-h) * 0.56));
+  /* By the height there is, and clear of the top bar's buttons at the right. */
+  max-width: min(572px, calc((100cqh - 172px) * 1.1), calc(100cqw - 330px));
+}
+
+/* Too narrow for the buttons to sit beside the cover: it starts below them. */
+@container main (max-width: 830px) {
+  .now-playing[data-lyrics-size="off"] .now-playing__body {
+    margin-top: 0;
+  }
+
+  .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
+    max-width: min(572px, calc((100cqh - 172px) * 1.1));
+  }
 }
 
 .now-playing[data-lyrics-size="off"] .now-playing__info {
@@ -487,6 +513,10 @@ html[data-immersive][data-window] #app.app--queue-open {
   background: var(--color-bg);
 }
 
+html[data-window="floating"] .now-playing {
+  border-radius: calc(var(--stage-radius) - 1px);
+}
+
 html[data-immersive] .now-playing {
   position: fixed;
   /* Covers the frame: the whole window when maximized, the floating window otherwise. */
@@ -494,6 +524,7 @@ html[data-immersive] .now-playing {
   top: var(--frame-y);
   width: var(--frame-w);
   height: var(--frame-h);
+  border-radius: 0;
   z-index: var(--z-modal);
   --lyrics-font-size: clamp(1.875rem, 7.2cqi, 4rem);
 }
@@ -544,10 +575,10 @@ html[data-immersive] .now-playing__left {
   max-width: 600px;
 }
 
-/* Artwork is stored at 544 px; larger than that it would look soft. */
+/* Artwork is stored at 544 px; much larger than that it would look soft. */
 html[data-immersive] .now-playing__art-wrapper {
-  max-width: min(544px, calc(var(--frame-h) * 0.44));
-  max-width: min(544px, calc(100cqh - 150px));
+  max-width: min(517px, calc(var(--frame-h) * 0.418));
+  max-width: min(517px, calc((100cqh - 150px) * 0.95));
 }
 
 html[data-immersive] .now-playing__title {
@@ -575,6 +606,6 @@ html[data-immersive] .now-playing[data-lyrics-size="off"] .now-playing__left {
 }
 
 html[data-immersive] .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
-  max-width: min(544px, calc(var(--frame-h) * 0.56));
-  max-width: min(544px, calc(100cqh - 150px));
+  max-width: min(598px, calc(var(--frame-h) * 0.56));
+  max-width: min(598px, calc((100cqh - 202px) * 1.1));
 }

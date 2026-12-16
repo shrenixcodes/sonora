@@ -25,18 +25,25 @@ import type { Playlist, Track } from "@/types/music";
 
 export { openAlbum, openCollection, type CollectionTarget };
 
+let latestPlayRequest = 0;
+
 /** Fetches a YouTube Music playlist or album and starts playing from its first track. */
 export async function playYtmCollection(
   id: string,
   options?: { onEmpty?: () => void },
 ): Promise<Track[]> {
   let first: Track | undefined;
+  let queueId = playerEngine.queueId;
+  const request = ++latestPlayRequest;
   const tracks = await catalog.getPlaylistTracks(id, (more) => {
-    if (first) playerEngine.extendQueue(first, more);
+    if (first) playerEngine.extendQueue(first, more, queueId);
   });
+  // Something else was picked while this one was loading: that is what should play.
+  if (request !== latestPlayRequest || queueId !== playerEngine.queueId) return tracks;
   first = tracks[0];
   if (tracks.length > 0) {
     void playerEngine.playTrack(tracks[0], tracks);
+    queueId = playerEngine.queueId;
   } else {
     options?.onEmpty?.();
   }
@@ -312,6 +319,14 @@ function renderYtmCollectionView(
   markPlaying: (track: Track | null) => void,
 ): void {
   let tracks: Track[] = [];
+  /** Set once the list is played from this page, so songs still loading join the queue. */
+  let playedFromHere = false;
+  let playedQueueId = 0;
+  const playFrom = (track: Track) => {
+    playedFromHere = true;
+    void playerEngine.playTrack(track, tracks);
+    playedQueueId = playerEngine.queueId;
+  };
   let resolvedId = target.id;
   let resolvedArtistName = target.kind === "album" ? target.subtitle.trim() : "";
   let resolvedArtistId: string | undefined;
@@ -326,7 +341,7 @@ function renderYtmCollectionView(
     attrs: { type: "button", disabled: "" },
     children: [el("span", { className: "btn__icon", html: icon("play") }), el("span", { text: "Play" })],
     onClick: () => {
-      if (tracks.length > 0) void playerEngine.playTrack(tracks[0], tracks);
+      if (tracks.length > 0) playFrom(tracks[0]);
     },
   }) as HTMLButtonElement;
 
@@ -335,7 +350,9 @@ function renderYtmCollectionView(
     attrs: { type: "button", disabled: "" },
     children: [el("span", { className: "btn__icon", html: icon("shuffle") }), el("span", { text: "Shuffle" })],
     onClick: () => {
+      playedFromHere = true;
       void playerEngine.playShuffled(tracks);
+      playedQueueId = playerEngine.queueId;
     },
   }) as HTMLButtonElement;
 
@@ -388,6 +405,8 @@ function renderYtmCollectionView(
     let trackListEl: HTMLElement | null = null;
     catalog
       .getPlaylistTracks(playlistId, (more) => {
+        // The queue goes on filling after the page is left.
+        if (playedFromHere && tracks.length > 0) playerEngine.extendQueue(tracks[0], more, playedQueueId);
         if (!listHost.isConnected || !trackListEl) return;
         const offset = tracks.length;
         tracks = [...tracks, ...more];
@@ -397,7 +416,7 @@ function renderYtmCollectionView(
             createTrackRow({
               track,
               index: offset + i + 1,
-              onPlay: () => void playerEngine.playTrack(track, tracks),
+              onPlay: () => playFrom(track),
             }),
           );
         }
@@ -446,7 +465,7 @@ function renderYtmCollectionView(
             createTrackRow({
               track,
               index: idx + 1,
-              onPlay: () => void playerEngine.playTrack(track, tracks),
+              onPlay: () => playFrom(track),
             }),
           ),
         });

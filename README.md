@@ -95,7 +95,7 @@ Color tokens, presets, and capture guidelines live in [DESIGN.md](DESIGN.md), [d
 ### Audio Quality, Mastering & Per-App Routing
 - **Quality & DSP Tiers:** Choose **Saver**, **Balanced**, **High** (default), or **Lossless**, with automatic fallback to the best available YouTube Music stream when higher tiers stall or are unavailable. **Lossless** pairs peak available stream bitrates with a 64-bit Web Audio mastering chain (subsonic filter, harmonic air restoration, true-peak limiter); it cannot reconstruct lossless PCM from a compressed source.
 - **Enhancement Profiles & Telemetry:** Five profiles (`Pure (Unaltered)`, `Studio Clarity`, `Warm & Smooth`, `Deep Bass`, `Vocal Focus`), **Normalize Volume**, and live codec / bitrate / sample-rate / DSP gain telemetry.
-- **Per-App Windows Audio Output:** Route only Sonora's process tree (`sonora.exe` + WebView2 children) to any wired, wireless, or Bluetooth playback device via Windows Core Audio (`AudioPolicyConfig`) without changing Windows' system default output.
+- **Per-App Windows Audio Output:** Play only Sonora on any wired, wireless, or Bluetooth playback device without changing Windows' system default output. The choice is remembered: earbuds that were switched off are used again as soon as they reconnect.
 
 ### Appearance Studio & Desktop Experience
 - **Customization:** Switch Dark (`Charcoal`) / Light (`Bone`) themes, pick **Theme Default** or any of 8 accent colors (`Dusty Purple`, `Bottle Green`, `Electric Blue`, `Muted Gold`, `Coral`, `Rose Pink`, `Emerald`, `Teal`), switch **Comfortable** / **Compact** density, pick visualizer mode & FPS (`15`, `30`, `60`), preview launch/restore animations, and export/import `sonora-theme.json`. *(Note: `ambientIntensity` is configured through `sonora-theme.json`; Settings does not show a separate intensity slider.)*
@@ -217,7 +217,7 @@ Global playback shortcuts (`Space`, arrows, `M`, `L`, `F`) are ignored while typ
 | **Frontend** | Vanilla TypeScript (`ES2022`, strict mode) + modular CSS custom properties |
 | **Build & Testing** | [Vite 8](https://vite.dev/), [Vitest 5](https://vitest.dev/) (JSDOM), ESLint 9 |
 | **Graphics & Visualizers** | WebGL1 fragment shaders (`AmbientVisualRenderer`), WebGL2 metaballs (`GooRenderer`) |
-| **Native Windows Features** | Windows Core Audio (`AudioPolicyConfig`), `adblock-rust`, `discord-rich-presence` |
+| **Native Windows Features** | Windows Core Audio, `adblock-rust`, `discord-rich-presence` |
 | **Lyrics & Package Manager** | [LRCLIB](https://lrclib.net/) API, [pnpm](https://pnpm.io/) `12.21.0` |
 
 See [docs/architecture.md](docs/architecture.md) for the two-window IPC architecture, WebView2 capability boundaries, and native command breakdown.

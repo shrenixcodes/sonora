@@ -131,6 +131,9 @@
   position: relative;
   list-style: none;
   contain: layout style;
+  /* Rows out of sight skip layout and artwork: 500 of them took about 40 MB. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 56px;
   transition: transform var(--duration-fast) var(--ease-out);
 }
 

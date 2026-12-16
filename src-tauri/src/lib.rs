@@ -3,6 +3,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 mod audio_devices;
 mod commands;
 mod discord;
+mod page_output;
 mod shared_profile;
 mod updater;
 mod webview_memory;
@@ -84,7 +85,8 @@ pub fn run() {
             // Closing the sign-in window only hides it; playback lives there.
             (ytm::YTM_LABEL, WindowEvent::CloseRequested { api, .. }) => {
                 api.prevent_close();
-                let _ = window.hide();
+                // Also puts the page back on its low memory target.
+                let _ = ytm::ytm_set_signin_visible(window.app_handle().clone(), false);
             }
             // The hidden YouTube Music window would otherwise keep the app alive.
             ("main", WindowEvent::Destroyed) => window.app_handle().exit(0),

@@ -1,15 +1,24 @@
-//! Windows per-app audio output enumeration and stream routing.
+//! Windows audio output devices, and which one Sonora plays on.
 //!
 //! Uses public Core Audio COM APIs (`IMMDeviceEnumerator`, `IPropertyStore`) to
-//! inspect active playback endpoints, detect hardware form factors and transport
-//! kinds (wired / wireless / Bluetooth), and routes only Sonora's process tree
-//! (`sonora.exe` and its WebView2 child processes) via `AudioPolicyConfig`
-//! without altering Windows' system-wide default playback device.
+//! inspect active playback endpoints and detect hardware form factors and
+//! transport kinds (wired / wireless / Bluetooth). The YouTube Music page plays
+//! on the chosen device itself (page_output.rs), without altering Windows'
+//! system-wide default.
+//!
+//! Where WebView2 does not let the page do that, Windows' per-app setting
+//! (`AudioPolicyConfig`) routes Sonora's process tree (`sonora.exe` and its
+//! WebView2 child processes) instead. Windows stores that setting per program
+//! file, so it also moves the sound of other apps built on WebView2.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Manager, Runtime};
+
+use crate::page_output;
 
 const TREE_RESCAN_INTERVAL: Duration = Duration::from_secs(20);
 
@@ -54,9 +63,26 @@ pub struct AudioOutputSnapshot {
     pub can_route_per_app: bool,
 }
 
+/// What Windows' per-app setting does for Sonora.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum WindowsRoute {
+    /// Not looked at yet. Versions up to 0.10.5 always used it, and it outlives them.
+    #[default]
+    Unknown,
+    /// Nothing: the page picks the device.
+    Unused,
+    /// It picks the device, because the page cannot.
+    InUse,
+}
+
 #[derive(Default)]
 pub struct AudioOutputState {
+    /// The chosen device. Kept while it is switched off, so Sonora plays on it
+    /// again when it is back.
     selected_device_id: Mutex<Option<String>>,
+    /// Its name, which is what the page knows it by.
+    selected_name: Mutex<Option<String>>,
+    windows_route: Mutex<WindowsRoute>,
     applied_pids: Mutex<HashMap<u32, Option<String>>>,
     last_tree_scan: Mutex<Option<Instant>>,
     /// Held while routing is applied, so a background re-check and a device
@@ -65,6 +91,25 @@ pub struct AudioOutputState {
 }
 
 impl AudioOutputState {
+    pub fn has_choice(&self) -> bool {
+        self.selected_device_id.lock().is_ok_and(|id| id.is_some())
+    }
+
+    /// Whether Sonora's processes have to be steered one by one.
+    pub fn routes_through_windows(&self) -> bool {
+        self.windows_route() == WindowsRoute::InUse
+    }
+
+    fn windows_route(&self) -> WindowsRoute {
+        self.windows_route.lock().map(|r| *r).unwrap_or_default()
+    }
+
+    fn set_windows_route(&self, route: WindowsRoute) {
+        if let Ok(mut current) = self.windows_route.lock() {
+            *current = route;
+        }
+    }
+
     /// Cheap: true at most once every `TREE_RESCAN_INTERVAL`, and only while a
     /// device is chosen. The caller then runs `route_process_tree`, off the
     /// main thread (see `ytm_report`).
@@ -125,6 +170,72 @@ impl AudioOutputState {
                 applied.insert(pid, Some(target.clone()));
             }
         }
+    }
+
+    /// Has Sonora play on a device: the page itself, or Windows' per-app
+    /// setting where the page cannot. Call it with `routing` held.
+    fn route<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        device_id: Option<&str>,
+        name: Option<&str>,
+    ) -> Result<(), String> {
+        match page_output::play_on(app, name) {
+            Ok(_) => {
+                // Left alone, Windows' setting would keep moving other apps' sound.
+                if self.windows_route() != WindowsRoute::Unused {
+                    let previous = self.selected_device_id.lock().ok().and_then(|s| s.clone());
+                    for id in previous.as_deref().into_iter().chain(device_id) {
+                        clear_windows_route(id);
+                    }
+                    self.set_windows_route(WindowsRoute::Unused);
+                }
+                Ok(())
+            }
+            Err(reason) => {
+                log::warn!("using Windows' per-app audio setting: {reason}");
+                let pids = sonora_process_tree_pids();
+                apply_endpoint_to_pids(&pids, device_id)?;
+                if let Ok(mut applied) = self.applied_pids.lock() {
+                    applied.clear();
+                    for pid in pids {
+                        applied.insert(pid, device_id.map(str::to_string));
+                    }
+                }
+                if let Ok(mut last_scan) = self.last_tree_scan.lock() {
+                    *last_scan = Some(Instant::now());
+                }
+                self.set_windows_route(WindowsRoute::InUse);
+                Ok(())
+            }
+        }
+    }
+
+    fn remember(&self, device_id: Option<String>, name: Option<String>) {
+        if let Ok(mut selected) = self.selected_device_id.lock() {
+            *selected = device_id;
+        }
+        if let Ok(mut selected) = self.selected_name.lock() {
+            *selected = name;
+        }
+    }
+
+    /// The choice shows as selected only while its device is connected. Windows
+    /// can give a Bluetooth device a new id when it comes back, so the name
+    /// counts as well, as it does on the page.
+    fn snapshot(&self, devices: Vec<AudioOutputDevice>) -> AudioOutputSnapshot {
+        let id = self.selected_device_id.lock().ok().and_then(|s| s.clone());
+        let name = self.selected_name.lock().ok().and_then(|s| s.clone());
+        let selected = devices
+            .iter()
+            .find(|device| id.as_ref() == Some(&device.id))
+            .or_else(|| {
+                devices
+                    .iter()
+                    .find(|device| id.is_some() && name.as_ref() == Some(&device.name))
+            })
+            .map(|device| device.id.clone());
+        build_snapshot(devices, selected)
     }
 }
 
@@ -285,6 +396,10 @@ mod win_impl {
     const IID_AUDIO_POLICY_21H2: GUID = GUID::from_u128(0xab3d4648_e242_459f_b02f_541c70306324);
     const IID_AUDIO_POLICY_RS4: GUID = GUID::from_u128(0x2a59116d_6c4f_45e0_a74f_707e3fef9258);
     const SET_PERSISTED_ENDPOINT_SLOT: usize = 25;
+    const GET_PERSISTED_ENDPOINT_SLOT: usize = 26;
+    /// eRender, for the eConsole and eMultimedia roles.
+    const RENDER_FLOW: u32 = 0;
+    const RENDER_ROLES: [u32; 2] = [0, 1];
 
     struct ComGuard(bool);
 
@@ -432,6 +547,17 @@ mod win_impl {
         Ok(devices)
     }
 
+    /// The name of a device that may be switched off or unplugged right now.
+    pub fn device_name(id: &str) -> Option<String> {
+        let _com = ComGuard::init().ok()?;
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
+        let device = unsafe { enumerator.GetDevice(&HSTRING::from(id)) }.ok()?;
+        let store = unsafe { device.OpenPropertyStore(STGM_READ) }.ok()?;
+        let name = read_prop_string(&store, &PKEY_Device_FriendlyName);
+        Some(name.trim().to_string()).filter(|name| !name.is_empty())
+    }
+
     pub fn process_tree_pids() -> Vec<u32> {
         let root_pid = std::process::id();
         let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
@@ -483,7 +609,7 @@ mod win_impl {
         acquire_audio_policy_factory().is_some()
     }
 
-    /// Holds an AddRef'd `IAudioPolicyConfigFactory` pointer implementing slot 25.
+    /// Holds an AddRef'd `IAudioPolicyConfigFactory` pointer implementing slots 25 and 26.
     struct PolicyFactoryPtr(*mut c_void);
 
     impl Drop for PolicyFactoryPtr {
@@ -492,6 +618,43 @@ mod win_impl {
                 // Reconstruct `IUnknown` once to decrement the COM reference count cleanly.
                 let _ = unsafe { IUnknown::from_raw(self.0) };
             }
+        }
+    }
+
+    impl PolicyFactoryPtr {
+        fn slot(&self, index: usize) -> *const c_void {
+            unsafe { *(*(self.0 as *const *const *const c_void)).add(index) }
+        }
+
+        /// Points an app at a device, or back at Windows' choice for an empty
+        /// string: in the WinRT ABI an HSTRING is a single pointer, null when empty.
+        fn set_endpoint(&self, pid: u32, role: u32, device: &HSTRING) -> HRESULT {
+            type SetPersistedEndpointFn =
+                unsafe extern "system" fn(*mut c_void, u32, u32, u32, *mut c_void) -> HRESULT;
+            unsafe {
+                let set: SetPersistedEndpointFn =
+                    std::mem::transmute(self.slot(SET_PERSISTED_ENDPOINT_SLOT));
+                set(
+                    self.0,
+                    pid,
+                    RENDER_FLOW,
+                    role,
+                    std::mem::transmute_copy(device),
+                )
+            }
+        }
+
+        /// The device an app is pointed at, if any.
+        fn endpoint(&self, pid: u32, role: u32) -> Option<String> {
+            type GetPersistedEndpointFn =
+                unsafe extern "system" fn(*mut c_void, u32, u32, u32, *mut HSTRING) -> HRESULT;
+            let mut device = HSTRING::new();
+            let read = unsafe {
+                let get: GetPersistedEndpointFn =
+                    std::mem::transmute(self.slot(GET_PERSISTED_ENDPOINT_SLOT));
+                get(self.0, pid, RENDER_FLOW, role, &mut device)
+            };
+            (read.is_ok() && !device.is_empty()).then(|| device.to_string())
         }
     }
 
@@ -521,32 +684,43 @@ mod win_impl {
         }
     }
 
+    /// Clears Windows' per-app setting for the processes it points at this
+    /// device. One the user made for another device is left alone.
+    pub fn clear_endpoint(pids: &[u32], device_id: &str) {
+        let Ok(_com) = ComGuard::init() else {
+            return;
+        };
+        let Some(policy) = acquire_audio_policy_factory() else {
+            return;
+        };
+        let ours = to_winrt_render_device_id(device_id);
+        for &pid in pids {
+            for role in RENDER_ROLES {
+                if policy
+                    .endpoint(pid, role)
+                    .is_some_and(|current| current.eq_ignore_ascii_case(&ours))
+                {
+                    let _ = policy.set_endpoint(pid, role, &HSTRING::new());
+                }
+            }
+        }
+    }
+
     pub fn apply_endpoint(pids: &[u32], device_id: Option<&str>) -> Result<(), String> {
         let _com = ComGuard::init()?;
         let policy = acquire_audio_policy_factory().ok_or_else(|| {
             "Per-app audio device routing is unavailable on this Windows version.".to_string()
         })?;
-
-        type SetPersistedEndpointFn =
-            unsafe extern "system" fn(*mut c_void, u32, u32, u32, *mut c_void) -> HRESULT;
-
-        let vtable_ptr = unsafe { *(policy.0 as *const *const *const c_void) };
-        let set_endpoint: SetPersistedEndpointFn =
-            unsafe { std::mem::transmute(*vtable_ptr.add(SET_PERSISTED_ENDPOINT_SLOT)) };
-
-        // In WinRT ABI, HSTRING is a single pointer handle (null clears the persisted app route).
-        let device_hstring = device_id
+        let device = device_id
             .map(to_winrt_render_device_id)
             .map(HSTRING::from)
             .unwrap_or_default();
-        let raw_hstring: *mut c_void = unsafe { std::mem::transmute_copy(&device_hstring) };
 
         let mut last_err: Option<HRESULT> = None;
         let mut applied_any = false;
         for &pid in pids {
-            // Apply for both eConsole (0) and eMultimedia (1) render roles on eRender (0).
-            for role in [0u32, 1u32] {
-                let hr = unsafe { set_endpoint(policy.0, pid, 0, role, raw_hstring) };
+            for role in RENDER_ROLES {
+                let hr = policy.set_endpoint(pid, role, &device);
                 if hr.is_ok() {
                     applied_any = true;
                 } else {
@@ -618,6 +792,26 @@ fn apply_endpoint_to_pids(pids: &[u32], device_id: Option<&str>) -> Result<(), S
     }
 }
 
+/// Takes back what Windows' per-app setting does for this device.
+fn clear_windows_route(device_id: &str) {
+    #[cfg(windows)]
+    win_impl::clear_endpoint(&sonora_process_tree_pids(), device_id);
+    #[cfg(not(windows))]
+    let _ = device_id;
+}
+
+fn device_name(device_id: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        win_impl::device_name(device_id)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = device_id;
+        None
+    }
+}
+
 fn build_snapshot(
     devices: Vec<AudioOutputDevice>,
     selected: Option<String>,
@@ -637,20 +831,23 @@ fn build_snapshot(
 pub fn get_audio_output_devices(
     state: tauri::State<'_, AudioOutputState>,
 ) -> Result<AudioOutputSnapshot, String> {
-    let devices = list_render_devices()?;
-    let mut selected_guard = state
-        .selected_device_id
-        .lock()
-        .map_err(|_| "Audio output state lock poisoned".to_string())?;
-    let snapshot = build_snapshot(devices, selected_guard.clone());
-    *selected_guard = snapshot.selected_device_id.clone();
-    Ok(snapshot)
+    Ok(state.snapshot(list_render_devices()?))
 }
 
 #[tauri::command]
-pub fn set_audio_output_device(
+pub async fn set_audio_output_device<R: Runtime>(
+    app: AppHandle<R>,
     device_id: Option<String>,
-    state: tauri::State<'_, AudioOutputState>,
+) -> Result<AudioOutputSnapshot, String> {
+    // Waits for the page, which answers through the main thread.
+    tauri::async_runtime::spawn_blocking(move || choose_device(&app, device_id))
+        .await
+        .map_err(|e| format!("Switching the audio output device failed: {e}"))?
+}
+
+fn choose_device<R: Runtime>(
+    app: &AppHandle<R>,
+    device_id: Option<String>,
 ) -> Result<AudioOutputSnapshot, String> {
     let normalized = device_id.and_then(|id| {
         let trimmed = id.trim();
@@ -662,35 +859,49 @@ pub fn set_audio_output_device(
     });
 
     let devices = list_render_devices()?;
-    if let Some(ref target) = normalized
-        && !devices.iter().any(|d| d.id == *target)
-    {
-        return Err("Selected audio output device is no longer connected.".to_string());
-    }
+    // A device that is switched off can be chosen too, such as the one from
+    // last time when Sonora starts. It is used once it connects.
+    let name = match &normalized {
+        Some(id) => Some(
+            devices
+                .iter()
+                .find(|device| device.id == *id)
+                .map(|device| device.name.clone())
+                .or_else(|| device_name(id))
+                .ok_or("Selected audio output device is no longer connected.")?,
+        ),
+        None => None,
+    };
 
-    // Waits for a background re-check that is mid-way, so it cannot apply the
-    // old device after this one.
+    let state = app.state::<AudioOutputState>();
+    // Waits for a change or background re-check that is mid-way, so it cannot
+    // apply the old device after this one.
     let _routing = state
         .routing
         .lock()
         .map_err(|_| "Audio output state lock poisoned".to_string())?;
-    let pids = sonora_process_tree_pids();
-    apply_endpoint_to_pids(&pids, normalized.as_deref())?;
+    state.route(app, normalized.as_deref(), name.as_deref())?;
+    state.remember(normalized, name);
+    Ok(state.snapshot(devices))
+}
 
-    if let Ok(mut selected) = state.selected_device_id.lock() {
-        *selected = normalized.clone();
+/// Tells a page that has just loaded which device was chosen: it starts out on
+/// the default one. Waits for the page, so it is kept off the main thread.
+pub fn resend_choice<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AudioOutputState>();
+    let Ok(_routing) = state.routing.lock() else {
+        return;
+    };
+    let chosen = |value: &Mutex<Option<String>>| value.lock().ok().and_then(|v| v.clone());
+    let (Some(id), Some(name)) = (
+        chosen(&state.selected_device_id),
+        chosen(&state.selected_name),
+    ) else {
+        return;
+    };
+    if let Err(error) = state.route(app, Some(&id), Some(&name)) {
+        log::warn!("could not play on the chosen audio device: {error}");
     }
-    if let Ok(mut applied) = state.applied_pids.lock() {
-        applied.clear();
-        for pid in pids {
-            applied.insert(pid, normalized.clone());
-        }
-    }
-    if let Ok(mut last_scan) = state.last_tree_scan.lock() {
-        *last_scan = Some(Instant::now());
-    }
-
-    Ok(build_snapshot(devices, normalized))
 }
 
 #[cfg(test)]
@@ -814,6 +1025,49 @@ mod tests {
         let snap = build_snapshot(devices, Some("dev-disconnected-bt".into()));
         assert_eq!(snap.selected_device_id, None);
         assert_eq!(snap.effective_device_id.as_deref(), Some("dev-speakers"));
+    }
+
+    #[test]
+    fn remembers_the_chosen_device_while_it_is_switched_off() {
+        let device = |id: &str, name: &str, is_default: bool| AudioOutputDevice {
+            id: id.into(),
+            name: name.into(),
+            description: String::new(),
+            device_type: AudioDeviceType::Generic,
+            transport: AudioTransport::Wired,
+            is_default,
+        };
+        let speakers = || device("dev-speakers", "Speakers", true);
+        let earbuds = |id: &str| device(id, "Earbuds", false);
+        let state = AudioOutputState::default();
+        assert!(!state.has_choice());
+        state.remember(Some("dev-earbuds".into()), Some("Earbuds".into()));
+
+        let connected = state.snapshot(vec![speakers(), earbuds("dev-earbuds")]);
+        assert_eq!(connected.selected_device_id.as_deref(), Some("dev-earbuds"));
+        // Looking while the earbuds are off used to make Sonora forget them.
+        let off = state.snapshot(vec![speakers()]);
+        assert_eq!(off.selected_device_id, None);
+        assert_eq!(off.effective_device_id.as_deref(), Some("dev-speakers"));
+        assert!(state.has_choice());
+        let back = state.snapshot(vec![speakers(), earbuds("dev-earbuds")]);
+        assert_eq!(back.selected_device_id.as_deref(), Some("dev-earbuds"));
+        // Windows gave them a new id, as it does for some Bluetooth devices.
+        let renewed = state.snapshot(vec![speakers(), earbuds("dev-earbuds-2")]);
+        assert_eq!(renewed.selected_device_id.as_deref(), Some("dev-earbuds-2"));
+
+        state.remember(None, None);
+        let default = state.snapshot(vec![speakers(), earbuds("dev-earbuds")]);
+        assert_eq!(default.selected_device_id, None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn finds_the_name_of_a_device_by_its_id() {
+        for device in list_render_devices().expect("enumerate Windows playback endpoints") {
+            assert_eq!(device_name(&device.id), Some(device.name));
+        }
+        assert_eq!(device_name("{0.0.0.00000000}.{not-a-device}"), None);
     }
 
     #[cfg(windows)]

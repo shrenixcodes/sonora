@@ -19,7 +19,7 @@ export interface PlatformInfo {
 
 export const FALLBACK_APP_INFO: AppInfo = {
   name: "Sonora",
-  version: "0.10.5",
+  version: "0.11.29",
 };
 
 export const FALLBACK_PLATFORM_INFO: PlatformInfo = {

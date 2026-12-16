@@ -24,6 +24,9 @@ export class PlayQueue {
   /** Position within `order`. */
   private position = -1;
   private shuffled = false;
+  /** Songs put right behind the current one with Play Next. */
+  private readonly nextUp = new Set<string>();
+  private listId = 0;
 
   constructor(private readonly random: Random = Math.random) {}
 
@@ -39,6 +42,11 @@ export class PlayQueue {
     return this.shuffled;
   }
 
+  /** Changes when the list is replaced or cleared, so late pages of an old list are not added to a new one. */
+  get id(): number {
+    return this.listId;
+  }
+
   /** Tracks after the current one, in the order next() will play them. */
   get upcoming(): Track[] {
     return this.order.slice(this.position + 1).map((i) => this.tracks[i]);
@@ -46,6 +54,8 @@ export class PlayQueue {
 
   /** Replaces the queue and starts at `start` (or the first track). */
   set(tracks: Track[], start?: Track): void {
+    this.listId += 1;
+    this.nextUp.clear();
     this.tracks = [...tracks];
     const startIndex = start ? Math.max(0, this.tracks.findIndex((t) => t.id === start.id)) : 0;
     this.rebuildOrder(this.tracks.length > 0 ? startIndex : -1);
@@ -114,6 +124,25 @@ export class PlayQueue {
     if (this.position < 0) this.position = 0;
   }
 
+  /**
+   * Adds the rest of a list that started playing before it had all loaded.
+   * With shuffle on, its songs are mixed in with the ones still to come, so a
+   * long list is shuffled as if it had been complete from the start. The very
+   * next song stays next, and songs added with Play Next stay together.
+   */
+  extend(tracks: Track[]): void {
+    const before = this.order.length;
+    this.append(tracks);
+    if (!this.shuffled) return;
+    const late = this.order.splice(before);
+    let first = Math.min(this.position + 2, this.order.length);
+    while (first < this.order.length && this.nextUp.has(this.tracks[this.order[first]].id)) first += 1;
+    for (const index of late) {
+      const at = first + Math.floor(this.random() * (this.order.length - first + 1));
+      this.order.splice(at, 0, index);
+    }
+  }
+
   /** Inserts a track to play immediately after the current one. */
   playNext(track: Track): void {
     const existingIndex = this.tracks.findIndex((t) => t.id === track.id);
@@ -132,6 +161,7 @@ export class PlayQueue {
       trackIndex = this.tracks.length;
       this.tracks.push(track);
     }
+    this.nextUp.add(track.id);
     const insertAt = this.position >= 0 ? this.position + 1 : 0;
     this.order.splice(insertAt, 0, trackIndex);
     if (this.position < 0) this.position = 0;
@@ -210,6 +240,7 @@ export class PlayQueue {
 
   /** Clears all tracks queued after the current playing song. */
   clearUpcoming(): void {
+    this.listId += 1;
     if (this.position + 1 < this.order.length) {
       this.order = this.order.slice(0, this.position + 1);
       this.pruneTracks();

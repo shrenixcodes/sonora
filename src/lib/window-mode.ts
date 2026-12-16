@@ -189,6 +189,13 @@ export function widthBands(width: number): string[] {
 /** The layout the user picked; fullscreen overrides it with "full". */
 let chosenMode: WindowMode = "floating";
 let fullscreen = false;
+/** Now Playing fills the screen: always the full layout, whatever the OS window is doing. */
+let immersive = false;
+/** Counts fullscreen switches, so window state read before the latest one is not taken for its result. */
+let fullscreenSwitches = 0;
+/** The OS is still carrying out a fullscreen switch. */
+let fullscreenSwitching = false;
+let resyncWindowState: (() => void) | null = null;
 let frame: Frame | null = null;
 let currentMode: WindowMode = "full";
 let modeInitialized = false;
@@ -364,7 +371,35 @@ function applyMode(mode: WindowMode, animate: boolean): void {
 }
 
 function effectiveMode(): WindowMode {
-  return fullscreen ? "full" : chosenMode;
+  return fullscreen || immersive ? "full" : chosenMode;
+}
+
+/**
+ * Puts the layout under immersive Now Playing, or brings the user's own back.
+ * Called together with the `data-immersive` change so both land in one frame.
+ * Waiting for the OS to report fullscreen first drew the page shifted and cut
+ * off by the floating frame on the way in, and the maximized layout for half a
+ * second on the way out.
+ */
+export function setImmersiveLayout(on: boolean): void {
+  immersive = on;
+  fullscreen = on;
+  fullscreenSwitches++;
+  if (modeInitialized) applyMode(effectiveMode(), false);
+}
+
+/** Asks the OS for fullscreen, or to leave it, then checks where the window ended up. */
+export async function switchFullscreen(on: boolean): Promise<void> {
+  const current = ++fullscreenSwitches;
+  fullscreenSwitching = true;
+  try {
+    await getCurrentWindow().setFullscreen(on);
+  } finally {
+    if (current === fullscreenSwitches) {
+      fullscreenSwitching = false;
+      resyncWindowState?.();
+    }
+  }
 }
 
 function setChosenMode(mode: WindowMode, animate = true): void {
@@ -387,7 +422,7 @@ export async function toggleMaximizeAnimated(_appWindow?: unknown): Promise<void
   setChosenMode(chosenMode === "full" ? "floating" : "full");
 }
 
-/** Whether the window is fullscreen (immersive Now Playing), as last reported by the OS. */
+/** Whether the window is fullscreen (immersive Now Playing), or was just asked to be. */
 export function isFullscreenWindow(): boolean {
   return fullscreen;
 }
@@ -668,12 +703,15 @@ export async function initWindowMode(): Promise<void> {
    * A snap (Win+Left or Win+Right) also moves the frame to the snapped spot.
    */
   const syncWindowState = async (animate: boolean) => {
+    const switches = fullscreenSwitches;
     const [maximized, isFullscreen, minimized] = await Promise.all([
       appWindow.isMaximized(),
       appWindow.isFullscreen(),
       appWindow.isMinimized(),
     ]);
     if (minimized || relocating) return;
+    // Mid-switch the OS may still report the old state; the switch checks again when it is done.
+    if (fullscreenSwitching || switches !== fullscreenSwitches) return;
     if (!maximized && !isFullscreen) {
       chosenMode = "floating";
       sessionStore.setItem(MODE_KEY, chosenMode);
@@ -707,14 +745,16 @@ export async function initWindowMode(): Promise<void> {
   });
 
   let resizeQueued = false;
-  await appWindow.onResized(() => {
+  const queueSync = () => {
     if (resizeQueued) return;
     resizeQueued = true;
     requestAnimationFrame(() => {
       resizeQueued = false;
       syncWindowState(true).catch((err) => console.error("[window-mode] failed to read window state:", err));
     });
-  });
+  };
+  resyncWindowState = queueSync;
+  await appWindow.onResized(queueSync);
 
   // Show the window in place after the first paint. The liquid launch animation
   // (symbiote.ts) is the entrance, so the native slide-in is not used.

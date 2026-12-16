@@ -5,7 +5,9 @@
 //! state through a single command (`ytm_report`), and the main window controls
 //! playback through a fixed set of validated commands (`ytm_control`).
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url, Webview, WebviewUrl, WebviewWindowBuilder};
@@ -15,6 +17,14 @@ use crate::webview_memory::{MemoryTarget, set_memory_target};
 
 pub const YTM_LABEL: &str = "ytm";
 const YTM_HOME: &str = "https://music.youtube.com/";
+/// Where the hidden page starts: a plain list of moods and genres. YouTube
+/// Music's own Home builds tens of thousands of elements and their artwork that
+/// nobody sees, and keeps them while songs play (measured: 60 MB). Sonora gets
+/// its own Home from the catalog. The bridge knows this page too.
+const START_PAGE: &str = "https://music.youtube.com/moods_and_genres";
+/// Home asked for again this soon after it was swapped for the start page means
+/// YouTube Music sent the page back there, so it is let through.
+const HOME_SWAP_PAUSE: Duration = Duration::from_secs(20);
 const STATE_EVENT: &str = "ytm://state";
 const RESPONSE_EVENT: &str = "ytm://response";
 const MAX_QUERY_CHARS: usize = 200;
@@ -107,6 +117,9 @@ pub struct YtmState {
     pub muted: bool,
     /// True while YouTube plays an ad; metadata then describes the ad, not a track.
     pub ad: bool,
+    /// The song Sonora last asked this page for, until it has ended.
+    #[serde(default)]
+    pub asked: Option<String>,
     /// YouTube Music's own signed-in flag for this page.
     #[serde(default)]
     pub signed_in: bool,
@@ -136,6 +149,11 @@ pub enum YtmCommand {
     Seek(f64),
     Volume(f64),
     Load(String),
+    /// Loads a song to start `at` seconds in.
+    LoadAt {
+        id: String,
+        at: f64,
+    },
     /// Lets the page's current song be heard: Sonora accepted it (see the
     /// "Only Sonora decides" invariant in ytm_bridge.js).
     Adopt(String),
@@ -146,9 +164,12 @@ pub enum YtmCommand {
 /// the interface's WebView2 engine (see shared_profile.rs); otherwise on its
 /// old profile of its own.
 pub fn create_window<R: Runtime>(app: &AppHandle<R>, shared_profile: bool) -> tauri::Result<()> {
-    let home: Url = YTM_HOME.parse().expect("YTM_HOME is a valid URL");
+    let start: Url = START_PAGE.parse().expect("START_PAGE is a valid URL");
+    let swapper = app.clone();
+    let last_swap = Mutex::new(None);
+    let signing_in = AtomicBool::new(false);
 
-    let builder = WebviewWindowBuilder::new(app, YTM_LABEL, WebviewUrl::External(home));
+    let builder = WebviewWindowBuilder::new(app, YTM_LABEL, WebviewUrl::External(start.clone()));
     let builder = if shared_profile {
         builder
     } else {
@@ -164,10 +185,24 @@ pub fn create_window<R: Runtime>(app: &AppHandle<R>, shared_profile: bool) -> ta
         .skip_taskbar(true)
         .additional_browser_args(BROWSER_ARGS)
         .initialization_script(BRIDGE_SCRIPT)
-        .on_navigation(|url| {
+        .on_navigation(move |url| {
             let allowed = is_allowed_navigation(url);
+            let from_sign_in = signing_in.swap(is_sign_in_step(url), Ordering::SeqCst);
             if !allowed {
                 log::warn!("blocked navigation in YouTube Music window: {url}");
+            } else if opens_start_page(url, from_sign_in, &last_swap, Instant::now()) {
+                log::info!("opening the start page instead of {}", url.path());
+                let app = swapper.clone();
+                let start = start.clone();
+                // Once this navigation has been turned down, not from within it.
+                tauri::async_runtime::spawn(async move {
+                    if let Some(window) = app.get_webview_window(YTM_LABEL)
+                        && let Err(error) = window.navigate(start)
+                    {
+                        log::warn!("could not open the start page: {error}");
+                    }
+                });
+                return false;
             }
             allowed
         })
@@ -179,6 +214,37 @@ pub fn create_window<R: Runtime>(app: &AppHandle<R>, shared_profile: bool) -> ta
     set_memory_target(&window, MemoryTarget::Low);
 
     Ok(())
+}
+
+/// Whether to open the start page in place of `url`.
+///
+/// That goes for YouTube Music's Home, where signing out and the bridge's way
+/// out of a reload lead, and for the song Google hands back after signing in: it
+/// is the one this page was first opened on, and would start by itself even if
+/// Sonora has moved on or is paused. Sonora asks for its own song once the page
+/// is ready. A song Sonora opens from a sign-in page always has a start time.
+fn opens_start_page(
+    url: &Url,
+    from_sign_in: bool,
+    last_swap: &Mutex<Option<Instant>>,
+    now: Instant,
+) -> bool {
+    if url.host_str() != Some("music.youtube.com") {
+        return false;
+    }
+    let returned_to_song =
+        from_sign_in && url.path() == "/watch" && !url.query_pairs().any(|(key, _)| key == "t");
+    if url.path() != "/" && !returned_to_song {
+        return false;
+    }
+    let Ok(mut last) = last_swap.lock() else {
+        return false;
+    };
+    if last.is_some_and(|at| now.duration_since(at) < HOME_SWAP_PAUSE) {
+        return false;
+    }
+    *last = Some(now);
+    true
 }
 
 /// Keeps the hidden window on YouTube and Google sign-in pages.
@@ -212,6 +278,11 @@ fn is_google_host(host: &str) -> bool {
     }
 }
 
+/// A page on the way through signing in, up to the one it returns to.
+fn is_sign_in_step(url: &Url) -> bool {
+    is_sign_in_page(url) || url.path().starts_with("/signin")
+}
+
 /// Any allowed page other than YouTube Music itself is part of signing in.
 fn is_sign_in_page(url: &Url) -> bool {
     url.host_str() != Some("music.youtube.com")
@@ -234,6 +305,15 @@ fn command_script(command: &YtmCommand) -> Option<String> {
         }
         return Some(format!(
             "window.__sonoraBridge ? window.__sonoraBridge.exec(\"load\", \"{id}\") \n             : location.assign(\"/watch?v={id}\");"
+        ));
+    }
+    if let YtmCommand::LoadAt { id, at } = command {
+        if !is_valid_video_id(id) || !at.is_finite() || *at < 0.0 {
+            return None;
+        }
+        let seconds = at.floor();
+        return Some(format!(
+            "window.__sonoraBridge ? window.__sonoraBridge.exec(\"load\", \"{id}\", {at}) : location.assign(\"/watch?v={id}&t={seconds}\");"
         ));
     }
     if let YtmCommand::Adopt(id) = command {
@@ -281,10 +361,16 @@ pub fn ytm_report<R: Runtime>(
     }
     log::debug!("ytm state: {state:?}");
 
+    // A page that has just loaded plays on the default device until told otherwise.
+    if matches!(state.reason.as_str(), "ready" | "account") && audio_output.has_choice() {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || crate::audio_devices::resend_choice(&app));
+    }
+
     // This command runs on the main thread, which also drives the interface.
     // The occasional routing re-check snapshots every process and calls into
     // Windows' audio policy, so it runs on its own short-lived thread.
-    if !state.paused && audio_output.claim_tree_scan() {
+    if !state.paused && audio_output.routes_through_windows() && audio_output.claim_tree_scan() {
         let app = app.clone();
         let spawned = std::thread::Builder::new()
             .name("sonora-audio-route".into())
@@ -313,7 +399,7 @@ pub fn ytm_control<R: Runtime>(app: AppHandle<R>, command: YtmCommand) -> Result
         .get_webview_window(YTM_LABEL)
         .ok_or("YouTube Music window is not available")?;
 
-    if let YtmCommand::Load(id) = &command {
+    if let YtmCommand::Load(id) | YtmCommand::LoadAt { id, .. } = &command {
         if !is_valid_video_id(id) {
             return Err(format!("invalid video id: {id}"));
         }
@@ -325,7 +411,12 @@ pub fn ytm_control<R: Runtime>(app: AppHandle<R>, command: YtmCommand) -> Result
         // on YouTube Music yet, such as one left on a sign-in hop, has to
         // navigate, and reloading the whole app is what that costs.
         if window.url().is_ok_and(|u| is_sign_in_page(&u)) {
-            let url = Url::parse(&format!("{YTM_HOME}watch?v={id}")).map_err(|e| e.to_string())?;
+            let start = match &command {
+                YtmCommand::LoadAt { at, .. } if at.is_finite() => at.max(0.0).floor(),
+                _ => 0.0,
+            };
+            let url = Url::parse(&format!("{YTM_HOME}watch?v={id}&t={start}"))
+                .map_err(|e| e.to_string())?;
             return window.navigate(url).map_err(|e| e.to_string());
         }
     }
@@ -392,8 +483,8 @@ pub fn ytm_sign_out<R: Runtime>(
     account.0.store(false, Ordering::SeqCst);
     // Runs after the cookies are gone: both go through the same webview queue
     if window.eval(SIGN_OUT_SCRIPT).is_err() {
-        let home: Url = YTM_HOME.parse().expect("YTM_HOME is a valid URL");
-        window.navigate(home).map_err(|e| e.to_string())?;
+        let start: Url = START_PAGE.parse().expect("START_PAGE is a valid URL");
+        window.navigate(start).map_err(|e| e.to_string())?;
     }
     log::info!("signed out of YouTube Music");
     Ok(())
@@ -647,6 +738,54 @@ mod tests {
     }
 
     #[test]
+    fn opens_the_light_start_page_in_place_of_home() {
+        let last = Mutex::new(None);
+        let now = Instant::now();
+        for other in [
+            START_PAGE,
+            "https://music.youtube.com/watch?v=abc",
+            "https://www.youtube.com/",
+            "https://accounts.google.com/",
+        ] {
+            assert!(!opens_start_page(&url(other), false, &last, now), "{other}");
+        }
+        assert!(opens_start_page(&url(YTM_HOME), false, &last, now));
+        // Sent straight back to Home: let it through rather than go round in circles.
+        let soon = now + Duration::from_secs(2);
+        assert!(!opens_start_page(&url(YTM_HOME), false, &last, soon));
+        let later = now + HOME_SWAP_PAUSE;
+        assert!(opens_start_page(&url(YTM_HOME), false, &last, later));
+    }
+
+    #[test]
+    fn signing_in_does_not_come_back_to_a_song() {
+        let last = Mutex::new(None);
+        let now = Instant::now();
+        for step in [
+            "https://accounts.google.com/signin",
+            "https://www.youtube.com/signin?next=x",
+            "https://music.youtube.com/signin?next=%2Fwatch%3Fv%3Dabc",
+        ] {
+            assert!(is_sign_in_step(&url(step)), "{step}");
+        }
+        assert!(!is_sign_in_step(&url(START_PAGE)));
+
+        let song = url("https://music.youtube.com/watch?v=abc");
+        assert!(!opens_start_page(&song, false, &last, now));
+        // Sonora's own way out of a sign-in page.
+        let asked = url("https://music.youtube.com/watch?v=abc&t=0");
+        assert!(!opens_start_page(&asked, true, &last, now));
+        assert!(opens_start_page(&song, true, &last, now));
+    }
+
+    #[test]
+    fn the_start_page_is_allowed_and_known_to_the_bridge() {
+        let start = url(START_PAGE);
+        assert!(is_allowed_navigation(&start));
+        assert!(BRIDGE_SCRIPT.contains(&format!("START_PATH = \"{}\"", start.path())));
+    }
+
+    #[test]
     fn allows_youtube_and_google_sign_in() {
         assert!(is_allowed_navigation(&url(
             "https://music.youtube.com/watch?v=abc"
@@ -697,6 +836,14 @@ mod tests {
         assert!(command_script(&YtmCommand::Load("a\");alert(1)//".into())).is_none());
         assert!(command_script(&YtmCommand::Load("short".into())).is_none());
 
+        let load_at = |id: &str, at: f64| command_script(&YtmCommand::LoadAt { id: id.into(), at });
+        let script = load_at("dQw4w9WgXcQ", 90.5).unwrap();
+        assert!(script.contains("exec(\"load\", \"dQw4w9WgXcQ\", 90.5)"));
+        assert!(script.contains("/watch?v=dQw4w9WgXcQ&t=90\""));
+        assert!(load_at("a\");alert(1)//", 1.0).is_none());
+        assert!(load_at("dQw4w9WgXcQ", -1.0).is_none());
+        assert!(load_at("dQw4w9WgXcQ", f64::NAN).is_none());
+
         let adopt = command_script(&YtmCommand::Adopt("dQw4w9WgXcQ".into())).unwrap();
         assert!(adopt.contains("exec(\"adopt\", \"dQw4w9WgXcQ\")"));
         assert!(command_script(&YtmCommand::Adopt("a\");alert(1)//".into())).is_none());
@@ -729,6 +876,7 @@ mod tests {
             volume: 1.0,
             muted: false,
             ad: false,
+            asked: None,
             signed_in,
             audio_info: None,
         };
@@ -748,6 +896,22 @@ mod tests {
         .unwrap();
         assert!(!parsed.signed_in);
         assert!(parsed.audio_info.is_none());
+    }
+
+    /// The engine tells late reports from answers by this; see `wasSentTooEarly` in engine.ts.
+    #[test]
+    fn passes_on_which_song_sonora_asked_for() {
+        let report = |asked: &str| {
+            let json = format!(
+                r#"{{"reason":"track","videoId":"dQw4w9WgXcQ","title":null,"artist":null,
+                    "album":null,"artworkUrl":null,"paused":true,"currentTime":0,"duration":0,
+                    "volume":1,"muted":false,"ad":false,"asked":{asked}}}"#
+            );
+            let state: YtmState = serde_json::from_str(&json).unwrap();
+            serde_json::to_value(state).unwrap()["asked"].clone()
+        };
+        assert_eq!(report("\"nextSonora1\""), "nextSonora1");
+        assert!(report("null").is_null());
     }
 
     #[test]
@@ -998,6 +1162,16 @@ mod tests {
         assert_eq!(seek, YtmCommand::Seek(12.0));
         let next: YtmCommand = serde_json::from_str(r#"{"action":"next"}"#).unwrap();
         assert_eq!(next, YtmCommand::Next);
+        let load_at: YtmCommand =
+            serde_json::from_str(r#"{"action":"loadAt","value":{"id":"dQw4w9WgXcQ","at":90.5}}"#)
+                .unwrap();
+        assert_eq!(
+            load_at,
+            YtmCommand::LoadAt {
+                id: "dQw4w9WgXcQ".into(),
+                at: 90.5
+            }
+        );
         assert!(serde_json::from_str::<YtmCommand>(r#"{"action":"runScript"}"#).is_err());
     }
 }

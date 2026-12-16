@@ -88,9 +88,14 @@ export function createQueuePanel(): HTMLElement {
     ],
   });
 
+  /** The songs the rows were last built for. One song change is announced two or three times. */
+  let shown: (Track | null)[] | null = null;
   const render = () => {
     const current = playerEngine.currentTrack;
     const upcoming = playerEngine.upcoming;
+    const songs = [current, ...upcoming];
+    if (shown?.length === songs.length && songs.every((song, i) => song === shown?.[i])) return;
+    shown = songs;
     count.textContent = upcoming.length > 0 ? `${upcoming.length} ${upcoming.length === 1 ? "song" : "songs"}` : "";
 
     listContent.replaceChildren();

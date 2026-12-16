@@ -100,16 +100,18 @@ html[data-window="floating"] #app::before {
     radial-gradient(70% 60% at 55% 105%,
       color-mix(in oklab, var(--ambience-3) var(--ambience-strength), transparent), transparent 70%),
     color-mix(in oklab, var(--color-bg) 85%, transparent);
+  background-clip: padding-box;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-/* In the floating layout the artwork fills only the central stage. */
+/* In the floating layout the artwork fills only the central stage, inset inside #app::before's 1px border so saturated colors never bleed into the frame rim. */
 html[data-window="floating"] .ambient-art {
   z-index: -1;
   grid-row: 2 / 3;
   grid-column: 2 / 3;
-  border-radius: var(--stage-radius);
+  margin: 1px;
+  border-radius: calc(var(--stage-radius) - 1px);
   overflow: hidden;
   contain: paint;
 }
@@ -120,7 +122,21 @@ html[data-window="floating"] .ambient-art::after {
   content: "";
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--glass-edge);
   background: color-mix(in oklab, var(--color-bg) 38%, transparent);
+}
+
+/* Now Playing renders its own opaque theater stage + WebGL shader inside .main's 1px padding-box, so keep .ambient-art and #app::before ambience washes hidden behind it. */
+html[data-window="floating"] #app:has(.now-playing)::before {
+  background: #17151C;
+  background-clip: padding-box;
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+html[data-window="floating"] #app:has(.now-playing) .ambient-art {
+  visibility: hidden;
+  opacity: 0;
 }
 
 html[data-window="floating"] .main {
@@ -149,6 +165,7 @@ html[data-window="floating"] .queue-panel {
     radial-gradient(65% 65% at 20% 90%,
       color-mix(in oklab, var(--ambience-1) var(--ambience-strength), transparent), transparent 70%),
     color-mix(in oklab, var(--color-bg) 85%, transparent);
+  background-clip: padding-box;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   overflow: hidden;

@@ -595,7 +595,9 @@ class PlayerBar {
         : state.isAd
           ? "Ad · your song plays after this"
           : state.status === "loading"
-            ? "Loading…"
+            ? state.offline
+              ? "Waiting for the internet…"
+              : "Loading…"
             : (track?.artist ?? "Select a song to start listening");
       this.updateArtistControl(track, state, status);
       this.elements.root.classList.toggle("player--ad", state.isAd);

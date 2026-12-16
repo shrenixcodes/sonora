@@ -323,6 +323,10 @@
   border-radius: var(--radius-md);
   cursor: pointer;
   contain: layout style;
+  /* Rows out of sight skip layout and artwork: lists run to thousands of songs. */
+  content-visibility: auto;
+  /* The content's height; the row adds its padding. */
+  contain-intrinsic-block-size: auto 40px;
   transition: background var(--duration-fast) var(--ease-out);
 }
 
@@ -1277,6 +1281,7 @@
     grid-template-columns: 24px 36px minmax(0, 1fr) 28px 28px 40px;
     gap: var(--space-2);
     padding: var(--space-2);
+    contain-intrinsic-block-size: auto 36px;
   }
 
   .track-row--removable {

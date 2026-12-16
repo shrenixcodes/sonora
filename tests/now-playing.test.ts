@@ -237,4 +237,18 @@ describe("Now Playing lyrics timing nudge", () => {
     const { group } = open({ trackId: song.id, isSynced: false, lines: [{ timeMs: 0, text: "Words" }], plainLyrics: "Words" });
     expect(group.hidden).toBe(true);
   });
+
+  it("clips floating ambient artwork and Now Playing inside the 1px stage border without color bleed", () => {
+    const globalCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/global.css"), "utf8");
+    const floatingCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/floating.css"), "utf8");
+    const nowPlayingCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/now-playing.css"), "utf8");
+
+    expect(globalCss).toMatch(/\.sidebar,\s*\.main,\s*\.queue-panel,\s*\.player\s*\{[^}]*background-clip:\s*padding-box;/s);
+    expect(floatingCss).toMatch(/html\[data-window="floating"\]\s*#app::before\s*\{[^}]*background-clip:\s*padding-box;/s);
+    expect(floatingCss).toMatch(/html\[data-window="floating"\]\s*\.ambient-art\s*\{[^}]*margin:\s*1px;[^}]*border-radius:\s*calc\(var\(--stage-radius\)\s*-\s*1px\);/s);
+    expect(floatingCss).toMatch(/html\[data-window="floating"\]\s*#app:has\(\.now-playing\)::before\s*\{[^}]*background:\s*#17151C;/s);
+    expect(floatingCss).toMatch(/html\[data-window="floating"\]\s*#app:has\(\.now-playing\)\s*\.ambient-art\s*\{[^}]*opacity:\s*0;/s);
+    expect(nowPlayingCss).toContain("border-radius: calc(var(--radius-2xl) - 1px);");
+    expect(nowPlayingCss).toMatch(/html\[data-window="floating"\]\s*\.now-playing\s*\{[^}]*border-radius:\s*calc\(var\(--stage-radius\)\s*-\s*1px\);/s);
+  });
 });

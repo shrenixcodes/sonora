@@ -22,8 +22,8 @@ import { shouldReduceMotion } from "@/lib/visuals/motion";
 import { storage } from "@/lib/storage";
 import { router } from "@/lib/router";
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Track, UserSettings } from "@/types/music";
+import { setImmersiveLayout, switchFullscreen } from "@/lib/window-mode";
+import type { PlaybackState, Track, UserSettings } from "@/types/music";
 
 export function renderNowPlaying(container: HTMLElement): void {
   // Ensure scrolled views don't offset the absolute-positioned Now Playing stage.
@@ -59,14 +59,15 @@ export function renderNowPlaying(container: HTMLElement): void {
   // Opening part-way through a song misses the events that carried the lyrics
   // and the artwork colors, so take what the engine already holds and line the
   // words up with where the song is now.
-  lyricsController.setLyrics(playerEngine.currentLyrics);
+  lyricsController.setLyrics(playerEngine.currentLyrics, { loading: playerEngine.lyricsLoading });
   lyricsController.updateTime(playerEngine.currentState.currentTime);
   const openingPalette = playerEngine.currentPalette;
   if (openingPalette) visualEngine.setPalette(openingPalette);
   // Loading counts as playing so the visuals do not stall between tracks.
-  const visualsFollowPlayback = (status: string) =>
-    visualEngine.setPlaybackActive(status === "playing" || status === "loading");
-  visualsFollowPlayback(playerEngine.currentState.status);
+  // Waiting for the connection does not: that can take hours.
+  const visualsFollowPlayback = ({ status, offline }: PlaybackState) =>
+    visualEngine.setPlaybackActive(status === "playing" || (status === "loading" && !offline));
+  visualsFollowPlayback(playerEngine.currentState);
 
   // ── Top Bar Controls ────────────────────────────────────
   const closeBtn = el("button", {
@@ -91,6 +92,7 @@ export function renderNowPlaying(container: HTMLElement): void {
     immersive = on;
     if (on) document.documentElement.dataset.immersive = "";
     else delete document.documentElement.dataset.immersive;
+    setImmersiveLayout(on);
     fullscreenBtn.innerHTML = icon(on ? "minimize" : "fullscreen");
     fullscreenBtn.setAttribute("aria-pressed", String(on));
     const label = on ? "Leave fullscreen lyrics" : "Fullscreen lyrics";
@@ -104,7 +106,7 @@ export function renderNowPlaying(container: HTMLElement): void {
 
     try {
       if (isTauri()) {
-        await getCurrentWindow().setFullscreen(on);
+        await switchFullscreen(on);
       } else if (on && !document.fullscreenElement) {
         await document.documentElement.requestFullscreen();
       } else if (!on && document.fullscreenElement) {
@@ -460,12 +462,12 @@ export function renderNowPlaying(container: HTMLElement): void {
       visualEngine.setPalette(palette);
     }),
   );
-  unsubs.push(playerEngine.on("stateChange", (state) => visualsFollowPlayback(state.status)));
+  unsubs.push(playerEngine.on("stateChange", visualsFollowPlayback));
 
   unsubs.push(
     playerEngine.on("lyricsChange", (lyrics) => {
       shownLyrics = lyrics;
-      lyricsController.setLyrics(lyrics);
+      lyricsController.setLyrics(lyrics, { loading: playerEngine.lyricsLoading });
       syncNudgeVisibility();
     }),
   );
