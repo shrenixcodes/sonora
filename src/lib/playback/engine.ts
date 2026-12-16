@@ -199,12 +199,18 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.emit("queueChange", this.queue.all);
   }
 
+  /** The list being played; changes when it is replaced or cleared. */
+  get queueId(): number {
+    return this.queue.id;
+  }
+
   /**
    * Adds the rest of a list that started playing before it finished loading.
-   * Ignored if the user has since moved on to something else.
+   * Ignored if the user has since moved on to something else: the list then
+   * starts with another song or, where the caller kept its `queueId`, has another id.
    */
-  extendQueue(listStart: Track, more: Track[]): void {
-    if (this.queue.all[0]?.id !== listStart.id) return;
+  extendQueue(listStart: Track, more: Track[], queueId?: number): void {
+    if (queueId === undefined ? this.queue.all[0]?.id !== listStart.id : queueId !== this.queue.id) return;
     this.queue.extend(more);
     this.persistPlaybackState();
     this.emit("queueChange", this.queue.all);

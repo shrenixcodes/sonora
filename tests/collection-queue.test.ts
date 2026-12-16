@@ -24,7 +24,7 @@ vi.mock("../src/lib/playback/ytm-bridge", () => ({
 }));
 window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
 
-const { renderCollection } = await import("../src/views/collection");
+const { playYtmCollection, renderCollection } = await import("../src/views/collection");
 const { playerEngine } = await import("../src/lib/playback/engine");
 
 describe("playing a long playlist while it is still loading", () => {
@@ -85,6 +85,40 @@ describe("playing a long playlist while it is still loading", () => {
     playerEngine.setQueue([song(0), song(5_000)], song(0));
     sendMore(page(100));
     expect(queued()).toBe(2);
+  });
+
+  it("does not bring back songs the user cleared", () => {
+    button("Play").click();
+    playerEngine.clearQueue();
+    sendMore(page(100));
+    expect(queued()).toBe(1);
+  });
+
+  it("does not join another list that starts with the same song", () => {
+    button("Play").click();
+    playerEngine.setQueue([song(0)], song(0));
+    sendMore(page(100));
+    expect(queued()).toBe(1);
+  });
+
+  it("goes on adding after its first song was taken out", () => {
+    button("Shuffle").click();
+    const first = playerEngine.upcoming.findIndex((t) => t.id === song(0).id);
+    if (first >= 0) playerEngine.removeUpcoming(first);
+    const before = queued();
+    sendMore(page(100));
+    expect(queued()).toBe(before + 100);
+  });
+
+  it("does not start a slow list after something else was picked", async () => {
+    const list = playYtmCollection("PLslow");
+    void playerEngine.playTrack(song(7_000), [song(7_000)]);
+    await list;
+    expect(playerEngine.currentTrack?.id).toBe(song(7_000).id);
+
+    const [, second] = [playYtmCollection("PLone"), playYtmCollection("PLtwo")];
+    await second;
+    expect(playerEngine.currentTrack?.id).toBe(song(0).id);
   });
 
   it("stops adding once something else is playing", () => {
