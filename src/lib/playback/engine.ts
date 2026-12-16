@@ -95,7 +95,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private failedSkipTimer: number | null = null;
   private lastSentAudioConfigKey: string | null = null;
   private isRepeatingCurrent = false;
-  /** True when currentTrack was restored from storage and has not yet been loaded in the webview. */
+  /** True when the page does not have currentTrack: not played since Sonora opened, or lost with a page that loaded again. */
   private needsInitialLoad = false;
   /** Where the song being loaded starts, until the page has got there. */
   private startsAt = 0;
@@ -378,6 +378,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     }
     // Sign-in status only; it says nothing about playback.
     if (report.reason === "account") return;
+    if (report.reason === "fresh-page") {
+      this.setUpFreshPage(report);
+      return;
+    }
     // Media keys and the system media controls skip through Sonora's queue.
     if (report.reason === "media-next") {
       this.next();
@@ -399,6 +403,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       return;
     }
     if (this.isBesidesTheSong(report)) return;
+    // A song the page has yet to load exists only here: an idle page says nothing about it.
+    if (this.needsInitialLoad && report.paused && report.videoId !== this.state.currentTrack?.id) return;
     this.state.isAd = report.ad;
 
     if (report.reason === "ended" && !report.ad) {
@@ -429,7 +435,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
         // Pre-roll ads play before the requested track starts; suspend load timeout while the ad plays.
         if (this.loadTimer !== null) {
           this.clearLoadTimer();
-          this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
+          this.sendVolume();
         }
       } else {
         // Only the video id identifies a load. Titles repeat across versions of
@@ -440,7 +446,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
           this.isRepeatingCurrent = false;
           this.clearLoadTimer();
           // A load can leave the page on its own saved volume; put ours back.
-          this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
+          this.sendVolume();
         } else if (!this.isRepeatingCurrent && report.videoId && report.title && this.pageIsOnAnotherTrack(report)) {
           this.pendingId = null;
           this.outgoingIds.clear();
@@ -543,6 +549,24 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (report.videoId !== this.state.currentTrack?.id) return true;
     if (report.paused) return !(this.state.offline && report.reason === "pause");
     return !["play", "track", "time"].includes(report.reason);
+  }
+
+  /**
+   * The page has just loaded and knows neither the volume nor the song. As
+   * Sonora opens that is all there is to it. Later, YouTube Music has reloaded
+   * its page or the user has signed in or out, and the song went with the old
+   * one: it plays on from where it was, or waits there for Play if it was paused.
+   */
+  private setUpFreshPage(report: YtmState): void {
+    this.sendVolume();
+    const track = this.state.currentTrack;
+    if (!track || this.needsInitialLoad || this.state.status === "error") return;
+    // A page Sonora opened on the song has it already, unless YouTube Music dropped it on the way.
+    if (report.asked === track.id && report.videoId === track.id) return;
+    this.state.isAd = false;
+    if (this.state.status === "paused") this.needsInitialLoad = true;
+    // The clock on screen ran on while the page was gone; the last report is where the song got to.
+    else this.load(track, false, false, this.lastReport.time);
   }
 
   /** The connection is down: keep the song where it is. The page plays it on by itself (ytm_bridge.js). */
@@ -792,6 +816,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     });
   }
 
+  private sendVolume(): void {
+    this.send({ action: "volume", value: this.state.isMuted ? 0 : this.state.volume });
+  }
+
   private send(command: YtmCommand): void {
     if (!this.bridge.available) return;
     this.bridge.control(command).catch((err) => {
@@ -808,10 +836,15 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     });
   }
 
-  /** Loads the current song again after it failed, or for the first time after a launch, from where the bar is. */
+  /**
+   * Loads the current song again after it failed, or for the first time into
+   * this page, from where the bar is. One that had run to its end starts over.
+   */
   private loadCurrentTrack(): void {
     if (!this.state.currentTrack) return;
-    this.load(this.state.currentTrack, false, false, this.needsInitialLoad ? this.state.currentTime : 0);
+    const { currentTime, duration } = this.state;
+    const atEnd = duration > 0 && currentTime >= duration - 1;
+    this.load(this.state.currentTrack, false, false, this.needsInitialLoad && !atEnd ? currentTime : 0);
   }
 
   private reloadCurrentTrack(): void {

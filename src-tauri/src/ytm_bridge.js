@@ -4,6 +4,18 @@
   if (location.hostname !== "music.youtube.com" || window.top !== window) return;
   if (window.__sonoraBridge) return;
 
+  // YouTube Music reloads this page by itself at times, for one when its
+  // session check, every two minutes while signed in, asks for it. It would
+  // then start the song in the address over, at full volume, even if Sonora is
+  // paused. Leave for the start page, which plays nothing. Once that is ready
+  // Sonora puts its song back (setUpFreshPage in engine.ts).
+  const navigations = performance.getEntriesByType ? performance.getEntriesByType("navigation") : [];
+  if (navigations.length > 0 && navigations[0].type === "reload" && location.pathname !== "/") {
+    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("Leaving this page", "AbortError"));
+    location.replace("/");
+    return;
+  }
+
   // While a track is playing the page keeps a beforeunload handler, so every
   // navigation raises the browser's "Leave site?" confirmation. This window is
   // hidden, so that prompt is invisible: it simply freezes the page, and the
@@ -51,6 +63,7 @@
   // The page updates mediaSession metadata shortly after the track switches.
   const METADATA_SETTLE_MS = 600;
   const AUDIO_CONFIG_STORAGE_KEY = "sonora:audio_config";
+  const VOLUME_STORAGE_KEY = "sonora:volume";
   const MAX_TRACK_META_CACHE = 50;
   const STALL_FALLBACK_MS = 4000;
   const RECOVERY_WINDOW_MS = 8000;
@@ -66,6 +79,23 @@
     warm: [2.5, 0.8, 0.0, -1.8, -0.8],
     bass: [4.5, -1.5, 0.0, 0.8, 1.0],
     vocal: [-1.5, -2.0, 2.2, 2.8, 1.5],
+  };
+
+  const loadStoredVolume = () => {
+    try {
+      const saved = parseFloat(localStorage.getItem(VOLUME_STORAGE_KEY));
+      return saved >= 0 && saved <= 1 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  };
+
+  const saveVolume = (level) => {
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(level));
+    } catch {
+      // Storage may be blocked in restricted contexts.
+    }
   };
 
   let video = null;
@@ -88,9 +118,10 @@
   /**
    * The volume Sonora last commanded. Used to detect and cancel YTM's
    * crossfade, which ramps video.volume down in the last few seconds of
-   * a track without Sonora's knowledge.
+   * a track without Sonora's knowledge. Kept across page loads: the page's own
+   * setting is full volume, and a song can start before Sonora says otherwise.
    */
-  let lastSonoraVolume = 1.0;
+  let lastSonoraVolume = loadStoredVolume();
   const trackAudioMeta = new Map();
   const trackQualityOverride = new Map();
   /*
@@ -1317,6 +1348,7 @@
     // Before anything else: building a sound engine below takes a moment, and
     // until it is done the element plays past it.
     enforceSilence();
+    if (Math.abs(element.volume - lastSonoraVolume) > 0.015) element.volume = lastSonoraVolume;
     if (audioGraph) sleepEngine(audioGraph);
     audioGraph = audioGraphs.get(element) ?? null;
     audioGraphFailed = false;
@@ -1341,9 +1373,14 @@
   // with the plain DOM addEventListener that never hears them, so wait for the
   // player (getVideoData) and listen again whenever its addEventListener changes.
   const watchedPlayers = new WeakMap();
+  let saidFresh = false;
   const watchPlayer = () => {
     const p = player();
     if (!p || typeof p.getVideoData !== "function" || typeof p.addEventListener !== "function") return;
+    if (!saidFresh) {
+      saidFresh = true;
+      send("fresh-page");
+    }
     if (watchedPlayers.get(p) === p.addEventListener) return;
     watchedPlayers.set(p, p.addEventListener);
     for (const type of ["onVideoDataChange", "onStateChange"]) {
@@ -1696,6 +1733,7 @@
         case "volume":
           if (typeof value === "number") {
             lastSonoraVolume = value;
+            saveVolume(value);
             // Keep the page's own volume slider in sync with the element.
             if (p && typeof p.setVolume === "function") p.setVolume(Math.round(value * 100));
             if (video) video.volume = value;

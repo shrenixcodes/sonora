@@ -1,8 +1,8 @@
 // @vitest-environment-options {"url": "https://music.youtube.com/watch?v=dQw4w9WgXcQ"}
 /**
- * What keeps the page from being heard on its own account, at a song change and
- * in a new player. All of it was recorded in the app, with the sound that came
- * out.
+ * What keeps the page from being heard on its own account: at a song change,
+ * in a new player, and after it has loaded again. All of it was recorded in the
+ * app, with the sound that came out.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -273,6 +273,77 @@ describe("YouTube Music's own sound", () => {
       expect(mutedMeanwhile).toEqual([false, false]);
       expect(next.muted).toBe(false);
     });
+
+    it("plays at Sonora's volume from the start", () => {
+      const page = openPage();
+      const { bridge } = loadBridge();
+      page.ready();
+      bridge.exec("load", SONG);
+      bridge.exec("volume", 0.2);
+
+      expect(swap(page, SONG).volume).toBe(0.2);
+    });
+  });
+
+  // YouTube Music reloads its page by itself, for one when its session check
+  // asks for it. The song in the address then started over, at full volume,
+  // even when Sonora was paused.
+  describe("after the page has loaded again", () => {
+    it("is at the volume Sonora set before, without waiting to be told", () => {
+      openPage().ready();
+      loadBridge().bridge.exec("volume", 0.2);
+
+      const { video } = openPage();
+      expect(video.volume).toBe(1);
+      loadBridge();
+      expect(video.volume).toBe(0.2);
+      // Nor does the page's own setting, full volume, come through later.
+      video.volume = 1;
+      fire(video, "volumechange");
+      expect(video.volume).toBe(0.2);
+    });
+
+    it("stays quiet when Sonora was muted", () => {
+      openPage().ready();
+      loadBridge().bridge.exec("volume", 0);
+
+      const { video } = openPage();
+      loadBridge();
+      expect(video.volume).toBe(0);
+    });
+
+    it("does not start: the page goes to its start page, which plays nothing", async () => {
+      const originalPlay = media.play;
+      const { video } = openPage();
+      try {
+        const { bridge, location } = loadBridge("reload");
+        expect(location.replace).toHaveBeenCalledWith("/");
+        expect(bridge).toBeUndefined();
+        await expect(video.play()).rejects.toThrow();
+        expect(video.paused).toBe(true);
+      } finally {
+        media.play = originalPlay;
+      }
+    });
+
+    it("leaves a page alone that has no song to start, or that Sonora opened", () => {
+      openPage();
+      for (const { bridge, location } of [loadBridge("reload", "/"), loadBridge("navigate")]) {
+        expect(location.replace).not.toHaveBeenCalled();
+        expect(bridge).toBeDefined();
+      }
+    });
+
+    it("tells Sonora once that it has a new page, as soon as it can take a song", () => {
+      const page = openPage();
+      loadBridge("navigate", "/");
+      expect(reports("fresh-page")).toEqual([]);
+
+      page.ready();
+      vi.advanceTimersByTime(5000);
+      expect(reports("fresh-page")).toHaveLength(1);
+      expect(reports("fresh-page")[0].asked).toBeNull();
+    });
   });
 
   it("is never mistaken for Sonora's: every report says which song Sonora last asked for", () => {
@@ -280,8 +351,7 @@ describe("YouTube Music's own sound", () => {
     const { bridge } = loadBridge();
     page.ready();
     // A page Sonora opened on a song was asked for that one.
-    fire(page.video, "playing");
-    expect(reports("play")[0].asked).toBe(SONG);
+    expect(reports("fresh-page")[0].asked).toBe(SONG);
 
     bridge.exec("load", NEXT_SONG);
     fire(page.video, "playing");
