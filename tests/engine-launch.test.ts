@@ -170,3 +170,66 @@ describe("lyrics while a song changes", () => {
     expect(engine.currentLyrics?.trackId).toBe("aaaaaaaaaaa");
   });
 });
+
+describe("lyrics of a song that came without a length", () => {
+  const unknown: Track = { ...list[0], duration: 0 };
+  const lookedUp = () => getLyrics.mock.calls.map(([track]) => ({ title: track.title, duration: track.duration }));
+
+  beforeEach(() => {
+    localStorage.clear();
+    getLyrics.mockClear();
+    extractPalette.mockClear();
+  });
+
+  it("are looked up once the page knows how long it is", async () => {
+    const { engine } = launch();
+    void engine.playTrack(unknown, [unknown, list[1]]);
+    expect(extractPalette).toHaveBeenCalledTimes(1);
+    engine.handleBridgeState(report({ reason: "play", duration: 0 }));
+    engine.handleBridgeState(report({ reason: "time", currentTime: 1, duration: 0 }));
+    expect(lookedUp()).toEqual([]);
+    expect(engine.lyricsLoading).toBe(true);
+
+    engine.handleBridgeState(report({ reason: "track", currentTime: 1, duration: 187.4 }));
+    engine.handleBridgeState(report({ reason: "time", currentTime: 2, duration: 187.4 }));
+    expect(lookedUp()).toEqual([{ title: "Song aaaaaaaaaaa", duration: 187 }]);
+    await vi.waitFor(() => expect(engine.currentLyrics?.trackId).toBe("aaaaaaaaaaa"));
+  });
+
+  it("are looked up once, also when the page corrects the title along with it", () => {
+    const { engine } = launch();
+    void engine.playTrack(unknown, [unknown]);
+    engine.handleBridgeState(report({ reason: "track", title: "Song A", duration: 187.4 }));
+    engine.handleBridgeState(report({ reason: "time", title: "Song A", currentTime: 9, duration: 187.4 }));
+    expect(lookedUp()).toEqual([{ title: "Song A", duration: 187 }]);
+  });
+
+  it("do not wait for an advertisement's length, or forever", () => {
+    const { engine } = launch();
+    void engine.playTrack(unknown, [unknown]);
+    engine.handleBridgeState(report({ reason: "time", ad: true, currentTime: 12, duration: 15 }));
+    engine.handleBridgeState(report({ reason: "time", currentTime: 2, duration: 187.4 }));
+    expect(lookedUp()).toEqual([]);
+    // Once it is well under way, the length shown is its own.
+    engine.handleBridgeState(report({ reason: "time", currentTime: 6, duration: 187.4 }));
+    engine.handleBridgeState(report({ reason: "time", currentTime: 7, duration: 187.4 }));
+    expect(lookedUp()).toEqual([{ title: "Song aaaaaaaaaaa", duration: 187 }]);
+  });
+
+  it("are looked up without it when the song cannot play", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { engine } = launch();
+    void engine.playTrack(unknown, [unknown]);
+    engine.handleBridgeState(report({ reason: "unplayable", paused: true, duration: 0 }));
+    expect(lookedUp()).toEqual([{ title: "Song aaaaaaaaaaa", duration: 0 }]);
+    await vi.waitFor(() => expect(engine.lyricsLoading).toBe(false));
+  });
+
+  it("are looked up at launch all the same", () => {
+    storage.saveQueue({ tracks: [unknown], order: [0], position: 0 });
+    storage.saveLastTrack(unknown);
+    const engine = new PlaybackEngine({ available: true, control: async () => {}, onState: async () => () => {} });
+    engine.lookUpRestoredTrack();
+    expect(lookedUp()).toEqual([{ title: "Song aaaaaaaaaaa", duration: 0 }]);
+  });
+});

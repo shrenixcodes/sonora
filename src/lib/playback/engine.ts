@@ -48,6 +48,8 @@ const FAILED_SKIP_MS = 3000;
 /** Songs in a row that may fail before Sonora stops; by then the songs are rarely the problem. */
 const MAX_FAILED_IN_A_ROW = 3;
 const SEVERAL_FAILED_MESSAGE = "YouTube Music couldn't play the last three songs.";
+/** Seconds into a song by which the length the page shows is surely its own. */
+const LENGTH_SETTLED_S = 5;
 /** Rust's refusal of an id YouTube could never have (ytm.rs). */
 const INVALID_ID = /^invalid video id/;
 /** Taps on next/previous arrive faster than a track can load; see `load`. */
@@ -81,6 +83,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   /** The song `lyrics` is about, or whose lyrics are being looked up. */
   private lyricsTrackId: string | null = null;
   private lyricsPending = false;
+  /** Their lookup waits until the page reports how long the song is. */
+  private lyricsAwaitLength = false;
   private palette: ArtworkPalette | null = null;
   /** When the last skip was handled, and the load a run of them is still waiting to send. */
   private lastSkipAt = 0;
@@ -520,6 +524,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       // The page reports zero for a moment before it has got to the start asked for.
       if (report.ad || report.duration > 0) this.startsAt = 0;
       this.setTime(report.ad ? 0 : report.currentTime || this.startsAt);
+      this.findWaitingLyrics(report);
       if (report.paused) this.stopTicker();
       else this.startTicker();
     }
@@ -719,6 +724,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.lyricsTrackId = trackId;
     this.lyrics = null;
     this.lyricsPending = true;
+    this.lyricsAwaitLength = false;
     this.emit("lyricsChange", null);
   }
 
@@ -742,8 +748,24 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.palette = palette;
       this.emit("paletteChange", palette);
     });
+    // A song's length tells which version it is, and so whose lyrics fit. Songs
+    // from Home come without one; the page reports it once they load.
+    if (track.duration > 0 || !this.bridge.available || this.needsInitialLoad) this.findLyrics(track);
+    else this.lyricsAwaitLength = true;
+  }
+
+  private findWaitingLyrics(report: YtmState): void {
+    const track = this.state.currentTrack;
+    if (!this.lyricsAwaitLength || !track || report.ad) return;
+    if (track.duration > 0) this.findLyrics(track);
+    // A song YouTube Music moved to by itself may never get a "track" report.
+    else if (report.currentTime > LENGTH_SETTLED_S) this.findLyrics({ ...track, duration: Math.round(this.state.duration) });
+  }
+
+  private findLyrics(track: Track): void {
+    this.lyricsAwaitLength = false;
     lyricsService.getLyrics(track).then((lyrics) => {
-      if (!stillCurrent()) return;
+      if (this.state.currentTrack?.id !== track.id) return;
       this.lyrics = lyrics;
       this.lyricsPending = false;
       this.emit("lyricsChange", lyrics);
@@ -849,6 +871,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.state.status = "error";
     this.state.offline = false;
     this.state.error = typeof err === "string" ? err : "YouTube Music did not respond.";
+    if (this.lyricsAwaitLength && this.state.currentTrack) this.findLyrics(this.state.currentTrack);
     this.emit("stateChange", this.currentState);
   }
 

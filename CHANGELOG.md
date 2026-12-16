@@ -18,6 +18,7 @@ All notable changes to Sonora are documented in this file.
 - "Sync to lyrics" is now a small round sync button on the right, clear of the words. While you scroll, every line is equally readable.
 - Opening the page mid-song goes straight to the current line instead of showing the start of the lyrics until the next line.
 - The last song's lyrics no longer stay up, moving along with the new song, until the new ones arrive. They are taken down at once, and "Loading lyrics…" shows if the new ones take a moment.
+- Lyrics are for the song that plays. When there was no exact entry, Sonora took the first search result, which could be another song or a live version with other timing. It now checks the title, the artist and the length, and shows only the words when just another version has lyrics. Videos such as "Artist - Song (Lyrics)" now find theirs as well: out of 64 songs without an exact entry, 36 have lyrics now and 4 had them before.
 
 ### Library
 - The Playlists, Albums and Artists tabs show your whole YouTube Music library. Only the first page was loaded before, about 25 of each. The rest now appears as it arrives.
