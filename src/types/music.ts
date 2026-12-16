@@ -85,6 +85,8 @@ export interface PlaybackState {
   playbackRate: number;
   /** True while YouTube Music plays an ad; seeking and skipping are unavailable. */
   isAd: boolean;
+  /** True while YouTube Music cannot be reached; the song plays on by itself once it can. */
+  offline?: boolean;
   /** Active audio stream and DSP status reported by the bridge. */
   audioInfo?: AudioStreamInfo | null;
   error?: string;

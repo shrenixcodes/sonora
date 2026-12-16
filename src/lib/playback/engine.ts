@@ -42,6 +42,13 @@ const UNAVAILABLE_MESSAGE = "Playback works in the Sonora desktop app.";
 /** A page that never reports back (unavailable video, network trouble) must not leave "Loading…" forever. */
 const LOAD_TIMEOUT_MS = 15_000;
 const LOAD_FAILED_MESSAGE = "YouTube Music couldn't play this song.";
+/** How long that stays up before the next song starts. */
+const FAILED_SKIP_MS = 3000;
+/** Songs in a row that may fail before Sonora stops; by then the songs are rarely the problem. */
+const MAX_FAILED_IN_A_ROW = 3;
+const SEVERAL_FAILED_MESSAGE = "YouTube Music couldn't play the last three songs.";
+/** Rust's refusal of an id YouTube could never have (ytm.rs). */
+const INVALID_ID = /^invalid video id/;
 /** Taps on next/previous arrive faster than a track can load; see `load`. */
 const SKIP_SETTLE_MS = 400;
 
@@ -75,6 +82,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private lastSkipAt = 0;
   private skipTimer: number | null = null;
   private saveTimer: number | null = null;
+  /** Songs that failed one after another, and the skip past the last of them. */
+  private failedInARow = 0;
+  private failedSkipTimer: number | null = null;
   private lastSentAudioConfigKey: string | null = null;
   private isRepeatingCurrent = false;
   /** True when currentTrack was restored from storage and has not yet been loaded in the webview. */
@@ -360,6 +370,18 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.previous();
       return;
     }
+    if (report.reason === "unplayable") {
+      // One that arrives late says nothing about the song after it.
+      if (report.videoId === this.state.currentTrack?.id && this.state.status !== "error") {
+        this.failLoad(LOAD_FAILED_MESSAGE);
+      }
+      return;
+    }
+    if (report.reason === "offline") {
+      this.waitForConnection(report);
+      return;
+    }
+    if (this.isBesidesTheSong(report)) return;
     this.state.isAd = report.ad;
 
     if (report.reason === "ended" && !report.ad) {
@@ -457,6 +479,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (!this.pendingId || report.ad) {
       this.state.status = report.paused ? "paused" : "playing";
       this.state.error = undefined;
+      this.state.offline = false;
+      this.clearFailedSkipTimer();
+      // It really plays, so the songs before it that failed no longer count.
+      if (report.reason === "time" && !report.ad && report.currentTime > 0) this.failedInARow = 0;
       if (!report.ad && report.duration > 0) {
         // Guard against duration jumps caused by YTM's crossfade preloading the
         // next track: its video.duration briefly pollutes live time reports.
@@ -482,6 +508,32 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       if (report.paused) this.stopTicker();
       else this.startTicker();
     }
+    this.emit("stateChange", this.currentState);
+  }
+
+  /**
+   * While a song has failed or the connection is down, YouTube Music's app may
+   * put on songs of its own, and the player keeps sending reports that say
+   * nothing new. Only word that the song itself plays after all counts, or
+   * that the user paused it while waiting.
+   */
+  private isBesidesTheSong(report: YtmState): boolean {
+    if (this.state.status !== "error" && !this.state.offline) return false;
+    if (report.videoId !== this.state.currentTrack?.id) return true;
+    if (report.paused) return !(this.state.offline && report.reason === "pause");
+    return !["play", "track", "time"].includes(report.reason);
+  }
+
+  /** The connection is down: keep the song where it is. The page plays it on by itself (ytm_bridge.js). */
+  private waitForConnection(report: YtmState): void {
+    const track = this.state.currentTrack;
+    if (!track || report.videoId !== track.id) return;
+    this.clearLoadTimer();
+    this.stopTicker();
+    this.state.status = "loading";
+    this.state.offline = true;
+    this.state.error = undefined;
+    if (!this.pendingId) this.setTime(report.currentTime);
     this.emit("stateChange", this.currentState);
   }
 
@@ -552,6 +604,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.setCurrent(track, false);
     this.state.status = "loading";
     this.state.error = undefined;
+    this.state.offline = false;
+    this.failedInARow = 0;
+    this.clearFailedSkipTimer();
     this.state.duration = track.duration || 0;
     this.state.audioInfo = null;
     this.setTime(0);
@@ -669,7 +724,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       // Only a failed load leaves nothing to play. A dropped play, seek or volume
       // command must not replace a working player with an error.
       if (command.action === "load" && this.pendingId === command.value) {
-        this.fail(err);
+        if (typeof err === "string" && INVALID_ID.test(err)) this.failLoad(LOAD_FAILED_MESSAGE);
+        else this.fail(err);
       } else {
         console.warn(`[PlaybackEngine] "${command.action}" command failed`, err);
       }
@@ -684,7 +740,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private armLoadTimer(trackId: string): void {
     this.clearLoadTimer();
     this.loadTimer = window.setTimeout(() => {
-      if (this.pendingId === trackId) this.fail(LOAD_FAILED_MESSAGE);
+      if (this.pendingId === trackId) this.failLoad(LOAD_FAILED_MESSAGE);
     }, LOAD_TIMEOUT_MS);
   }
 
@@ -702,6 +758,38 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     }
   }
 
+  private clearFailedSkipTimer(): void {
+    if (this.failedSkipTimer !== null) {
+      window.clearTimeout(this.failedSkipTimer);
+      this.failedSkipTimer = null;
+    }
+  }
+
+  /**
+   * The current song cannot be played. Says so for a moment and moves on, so
+   * one broken song does not end the music. After a few in a row it stops:
+   * running through the rest of the queue would not help either.
+   */
+  private failLoad(message: string): void {
+    this.fail(message);
+    this.failedInARow += 1;
+    const hasNext = this.queue.upcoming.length > 0 || (this.state.repeat === "all" && this.queue.all.length > 1);
+    if (!hasNext || this.state.repeat === "one") return;
+    if (this.failedInARow >= MAX_FAILED_IN_A_ROW) {
+      this.state.error = SEVERAL_FAILED_MESSAGE;
+      this.emit("stateChange", this.currentState);
+      return;
+    }
+    this.failedSkipTimer = window.setTimeout(() => {
+      this.failedSkipTimer = null;
+      const next = this.queue.next(this.state.repeat);
+      if (!next) return;
+      const failed = this.failedInARow;
+      this.load(next);
+      this.failedInARow = failed;
+    }, FAILED_SKIP_MS);
+  }
+
   private fail(err: unknown): void {
     console.error("[PlaybackEngine]", err);
     this.pendingId = null;
@@ -711,6 +799,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.clearSkipTimer();
     this.stopTicker();
     this.state.status = "error";
+    this.state.offline = false;
     this.state.error = typeof err === "string" ? err : "YouTube Music did not respond.";
     this.emit("stateChange", this.currentState);
   }

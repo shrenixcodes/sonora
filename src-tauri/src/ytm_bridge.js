@@ -578,6 +578,7 @@
     const p = player();
     if (p && typeof p.loadVideoById === "function") {
       p.loadVideoById(videoId, resumeAt);
+      checkLoadLater();
     } else if (video.src) {
       try {
         video.load();
@@ -586,6 +587,192 @@
       } catch {}
     }
     return true;
+  };
+
+  // ── Songs that cannot play, and network drops ──────────────
+  // The player says at once when a song is unavailable, and Sonora skips it.
+  // Without internet it stays quiet for ten seconds and then reports an error
+  // of another kind, after which YouTube Music's app may start skipping
+  // through songs of its own. A song that runs dry mid-way resumes by itself
+  // after a short drop, but stays stuck after a longer one.
+  //
+  // So once a song is stuck, the bridge checks whether YouTube Music can be
+  // reached at all. If not, it tells Sonora, holds the song, and plays on from
+  // the same spot when the connection is back.
+
+  /** The player's error for a failed connection; the others are about the song. */
+  const CONNECTION_ERROR = 5;
+  const REACH_URL = "/generate_204";
+  const REACH_TIMEOUT_MS = 4000;
+  /** Asked well before quality is stepped down, so a drop is usually known by then. */
+  const REACH_CHECK_MS = 1500;
+  const LOAD_CHECK_MS = 5000;
+  /** How long a song may sit still with nothing arriving before it is loaded again. */
+  const FROZEN_MS = 15000;
+  const RETRY_DELAYS_MS = [2000, 3000, 5000, 10000, 15000];
+
+  /** The song Sonora chose: where it has got to, or was asked to start. */
+  const song = { videoId: null, at: 0, retried: false };
+  /** Set while there is no connection: what to play on with, and whether Sonora still wants it playing. */
+  let offline = null;
+  let loadCheckTimer = null;
+
+  const reachable = async () => {
+    if (navigator.onLine === false) return false;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REACH_TIMEOUT_MS);
+    try {
+      // Any answer at all means YouTube Music was reached.
+      await fetch(REACH_URL, { cache: "no-store", credentials: "omit", signal: abort.signal });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const forgetDrop = () => {
+    if (offline) clearTimeout(offline.timer);
+    offline = null;
+  };
+
+  /** Sonora picked a song, or took over the one the page is on. */
+  const followSong = (videoId, at) => {
+    forgetDrop();
+    clearTimeout(loadCheckTimer);
+    song.videoId = videoId;
+    song.at = at;
+    song.retried = false;
+  };
+
+  /** Plays Sonora's song from where it had got to. */
+  const playSongOn = () => {
+    const { videoId, at } = song;
+    const p = player();
+    if (!videoId || !p || typeof p.loadVideoById !== "function") return;
+    loadGeneration += 1;
+    allowedVideoId = videoId;
+    handoverFrom = undefined;
+    p.loadVideoById(videoId, at);
+    enforceSilence();
+    checkLoadLater();
+  };
+
+  const checkConnection = async () => {
+    const drop = offline;
+    if (!drop) return;
+    clearTimeout(drop.timer);
+    const up = await reachable();
+    // The song resumed by itself, or Sonora moved on, while the check was under way.
+    if (offline !== drop || !drop.resume) return;
+    if (up) {
+      forgetDrop();
+      playSongOn();
+      return;
+    }
+    if (!drop.told) {
+      drop.told = true;
+      send("offline");
+    }
+    drop.timer = setTimeout(checkConnection, RETRY_DELAYS_MS[Math.min(drop.tries, RETRY_DELAYS_MS.length - 1)]);
+    drop.tries += 1;
+  };
+  window.addEventListener("online", checkConnection);
+
+  const holdForConnection = () => {
+    if (offline || !song.videoId) return;
+    offline = { resume: true, told: true, tries: 0, timer: null };
+    clearStallTimer();
+    clearTimeout(loadCheckTimer);
+    recoveringTrack = null;
+    // The drop was to blame, not the quality the song was playing at.
+    if (trackQualityOverride.delete(song.videoId)) trackAudioMeta.delete(song.videoId);
+    // A song that already plays keeps what it has buffered. One that never
+    // loaded is stopped, or the page moves on to songs of its own.
+    const p = player();
+    if (p && typeof p.stopVideo === "function" && !(video && video.readyState > 0)) p.stopVideo();
+    send("offline");
+    void checkConnection();
+  };
+
+  /** A song that has not started after a few seconds: is it the connection? */
+  const checkLoadLater = () => {
+    clearTimeout(loadCheckTimer);
+    const generation = loadGeneration;
+    const waiting = () =>
+      loadGeneration === generation && !offline && !isAdPlaying() && !(video && video.readyState > 0);
+    loadCheckTimer = setTimeout(async () => {
+      if (waiting() && !(await reachable()) && waiting()) holdForConnection();
+    }, LOAD_CHECK_MS);
+  };
+
+  const onPlayerError = async (event) => {
+    const code = event && typeof event === "object" ? event.data : event;
+    const generation = loadGeneration;
+    // Errors in songs YouTube Music picked itself are its own business.
+    if (offline || isAdPlaying() || !song.videoId || currentVideoId() !== song.videoId) return;
+    if (code === CONNECTION_ERROR) {
+      const up = await reachable();
+      if (offline || loadGeneration !== generation) return;
+      if (!up) return holdForConnection();
+      if (!song.retried) {
+        song.retried = true;
+        return playSongOn();
+      }
+    }
+    send("unplayable");
+  };
+
+  const bufferedEnd = () => {
+    try {
+      return video.buffered.length > 0 ? video.buffered.end(video.buffered.length - 1) : 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  /** Where the song being watched by the stall timer ran dry. */
+  let stalledAt = null;
+
+  /** The song ran dry: find out why, and get it going again if it stays stuck. */
+  const watchStall = () => {
+    if (!video || video.paused || isAdPlaying() || offline) return;
+    // The element keeps announcing the same stall; starting over each time would never finish.
+    if (stallTimer !== null && stalledAt === video.currentTime) return;
+    clearStallTimer();
+    const element = video;
+    const videoId = currentVideoId();
+    const at = (stalledAt = element.currentTime);
+    const stuck = () =>
+      video === element && !offline && !element.paused && !isAdPlaying() && element.currentTime === at &&
+      currentVideoId() === videoId;
+    const later = (delay, next) => {
+      stallTimer = setTimeout(() => {
+        stallTimer = null;
+        if (stuck()) next();
+      }, delay);
+    };
+
+    const loadAgainIfFrozen = (had) =>
+      later(FROZEN_MS, () => {
+        const has = bufferedEnd();
+        // Slow, but arriving: loading again would only throw it away.
+        if (has > had) loadAgainIfFrozen(has);
+        else if (!onForeignSong()) playSongOn();
+      });
+
+    later(REACH_CHECK_MS, () => {
+      if (!onForeignSong()) {
+        if (navigator.onLine === false) return holdForConnection();
+        void reachable().then((up) => {
+          if (!up && stuck()) holdForConnection();
+        });
+      }
+      later(STALL_FALLBACK_MS - REACH_CHECK_MS, () => {
+        if (!recoverWithBestAvailableQuality("stall")) loadAgainIfFrozen(bufferedEnd());
+      });
+    });
   };
 
   // ── Web Audio Mastering & Clarity Chain ────────────────────
@@ -939,21 +1126,11 @@
       }
       send("play");
     });
-    const scheduleStallCheck = () => {
-      if (element.paused || isAdPlaying()) return;
-      const vid = currentVideoId();
-      if (!vid || !nextFallbackQuality(trackQualityOverride.get(vid) || audioConfig.quality)) return;
-      clearStallTimer();
-      const stalledAt = element.currentTime;
-      stallTimer = setTimeout(() => {
-        stallTimer = null;
-        if (!element.paused && !isAdPlaying() && element.currentTime === stalledAt) {
-          recoverWithBestAvailableQuality("stall");
-        }
-      }, STALL_FALLBACK_MS);
-    };
-    element.addEventListener("waiting", scheduleStallCheck);
-    element.addEventListener("stalled", scheduleStallCheck);
+    for (const type of ["waiting", "stalled"]) {
+      element.addEventListener(type, () => {
+        if (element === video) watchStall();
+      });
+    }
     element.addEventListener("error", () => {
       if (!isAdPlaying()) {
         recoverWithBestAvailableQuality("error");
@@ -990,6 +1167,10 @@
       if (element.currentTime !== lastProgressTime) {
         lastProgressTime = element.currentTime;
         clearStallTimer();
+        // With data to play, so not just a seek while the song is stuck.
+        if (element === video && element.readyState > 2 && !isAdPlaying() && !onForeignSong()) {
+          followSong(currentVideoId(), element.currentTime);
+        }
       }
       const now = Date.now();
       if (now - lastTimeReport >= TIME_REPORT_INTERVAL_MS) {
@@ -1035,6 +1216,9 @@
         p.addEventListener(type, () => enforceSilence());
       } catch {}
     }
+    try {
+      p.addEventListener("onError", onPlayerError);
+    } catch {}
   };
 
   // The app keeps looking for the <video> element to handle creation or replacement.
@@ -1241,7 +1425,8 @@
     request(id, request) {
       catalogRequest(id, request);
     },
-    exec(action, value) {
+    /** `at` is where a loaded song starts, in seconds; it starts from the beginning without it. */
+    exec(action, value, at) {
       if (BLOCKED_DURING_AD.has(action) && isAdPlaying()) {
         send("blocked-ad");
         return;
@@ -1259,10 +1444,23 @@
       };
       switch (action) {
         case "play":
+          if (offline) {
+            offline.resume = true;
+            offline.told = false;
+            void checkConnection();
+            break;
+          }
           syncAudioGraph();
           if (!resumeChosenSong() && video) video.play().catch(() => send("blocked"));
           break;
         case "pause":
+          // Still paused when the connection is back; Play picks it up then.
+          if (offline) {
+            offline.resume = false;
+            clearTimeout(offline.timer);
+            // A song that never started has nothing to pause, so nothing reports it.
+            if (!video || video.paused) send("pause");
+          }
           if (video) video.pause();
           break;
         case "toggle":
@@ -1283,11 +1481,16 @@
             // Sonora's engine adopts that one with "adopt".
             allowedVideoId = value;
             handoverFrom = undefined;
+            const startAt = typeof at === "number" && at > 0 ? at : 0;
+            followSong(value, startAt);
             try {
               window.history.replaceState(null, "", "/watch?v=" + encodeURIComponent(value));
             } catch {}
-            if (p && typeof p.loadVideoById === "function") p.loadVideoById(value);
-            else location.assign("/watch?v=" + encodeURIComponent(value));
+            if (!p || typeof p.loadVideoById !== "function") {
+              location.assign("/watch?v=" + encodeURIComponent(value) + (startAt ? "&t=" + Math.floor(startAt) : ""));
+            } else if (startAt) p.loadVideoById(value, startAt);
+            else p.loadVideoById(value);
+            checkLoadLater();
           }
           break;
         case "next":
@@ -1295,6 +1498,7 @@
           // already moved on to its pick (held silent since the song ended),
           // that is the song: play it rather than skip past it.
           loadGeneration += 1;
+          followSong(null, 0);
           if (onForeignSong()) {
             allowedVideoId = currentVideoId();
             handoverFrom = undefined;
@@ -1307,6 +1511,7 @@
           break;
         case "previous":
           loadGeneration += 1;
+          followSong(null, 0);
           handoverFrom = currentVideoId();
           if (p && typeof p.previousVideo === "function") p.previousVideo();
           else clickButton("ytmusic-player-bar .previous-button");
@@ -1317,10 +1522,14 @@
           if (typeof value === "string") {
             allowedVideoId = value;
             handoverFrom = undefined;
+            followSong(value, 0);
           }
           break;
         case "seek":
-          if (video && typeof value === "number") video.currentTime = value;
+          if (video && typeof value === "number") {
+            video.currentTime = value;
+            song.at = value;
+          }
           break;
         case "volume":
           if (typeof value === "number") {
