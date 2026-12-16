@@ -13,8 +13,9 @@ All notable changes to Sonora are documented in this file.
 ### Playback
 - YouTube Music can no longer put a song of its own on over Sonora's. When its list of suggestions had run out, its pick came late: your next song was cut off after two or three seconds and the one after it came on. With Premium it even lined its pick up right behind your song. Its picks are now stopped before they reach the player, not just muted.
 - Songs are no longer skipped when the PC is busy as one ends, nor when you pick a song in the very moment another one ends.
-- YouTube Music reloads its hidden page by itself now and then while you are signed in. The song now plays on from the same spot at your volume, and a paused song stays paused. It used to start over at full volume, even from pause. The same goes for signing in or out.
-- On a very slow connection, or while the PC is offline, Sonora waits with the song you picked instead of skipping through the queue.
+- YouTube Music reloads its hidden page by itself now and then while you are signed in. The song now plays on from the same spot at your volume, and a paused song stays paused. The music also stopped for good after some of those reloads (4 of 14 in a test); it now comes back every time. It used to start over at full volume, even from pause. The same goes for signing in or out, and Pause pressed while the page is reloading is no longer lost.
+- Signing in no longer starts a song by itself when one had been played before.
+- On a very slow connection, or while the PC is offline, Sonora waits with the song you picked instead of skipping through the queue, also when Play is pressed right after Sonora opens.
 - Sonora no longer uses more and more of the processor the longer it plays. Each time YouTube Music swapped its hidden player at a song change, the old player's sound engine was left running: 45 of them after a night, about 7% of a core even while paused. Only the current one runs now.
 - A song that cannot be played no longer ends the music. Sonora says so and plays the next one after about three seconds, where it used to wait 15 seconds and stop for good. After three in a row it stops and offers to try again.
 - When the connection drops, the player says "Waiting for the internet…" and plays on from the same spot by itself once it is back. Longer drops used to leave the song stuck, and short ones could lower its quality for the rest of the session.
@@ -34,9 +35,19 @@ All notable changes to Sonora are documented in this file.
 - Opening the page mid-song goes straight to the current line instead of showing the start of the lyrics until the next line.
 - The last song's lyrics no longer stay up, moving along with the new song, until the new ones arrive. They are taken down at once, and "Loading lyrics…" shows if the new ones take a moment.
 - Lyrics are for the song that plays. When there was no exact entry, Sonora took the first search result, which could be another song or a live version with other timing. It now checks the title, the artist and the length, and shows only the words when just another version has lyrics. Videos such as "Artist - Song (Lyrics)" now find theirs as well: out of 64 songs without an exact entry, 36 have lyrics now and 4 had them before.
+- A song whose lyrics were looked up before its length was known gets timed lyrics once it plays, and titles like "Song - Live" are searched for with their artist.
+- With lyrics off, the cover stays clear of the quality text in the corner when the window is narrow or Up next is open.
 
 ### Library
 - The Playlists, Albums and Artists tabs show your whole YouTube Music library. Only the first page was loaded before, about 25 of each. The rest now appears as it arrives.
+- Songs cleared from Up next no longer come back while the playlist they came from is still loading, and a slow playlist no longer takes over from something you picked after it.
+- A song unliked while Liked Music is still loading stays unliked.
+- With shuffle on, songs added with Play Next stay together at the front while the rest of a long list arrives.
+
+### Memory
+- The hidden YouTube Music page opens on a plain page instead of YouTube Music's own Home, which built 17,000 to 38,000 elements and their artwork that nobody ever saw. With a song playing that process went from 150–270 MB to about 115 MB.
+- Rows you cannot see in long lists and in Up next are no longer laid out. A Liked Music list of 3,000 songs takes 144 MB where it took 308 MB, and an open Up next with 500 songs about 30 MB less. Up next is also no longer rebuilt two or three times at every song change.
+- The ad filter keeps only the rules Sonora uses (about 1.5 MB less), and closing the sign-in window with X puts the hidden page back on its low memory setting.
 
 ### Discord
 - A paused song no longer stays on your Discord profile for hours. After 70 seconds paused the activity is removed, and it comes back as soon as you press play. While it is hidden Sonora stops checking in with Discord altogether.
