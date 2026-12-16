@@ -14,6 +14,7 @@
   --color-text-secondary: #A9A3B3;
   --color-text-tertiary: #736D7E;
   background: var(--color-bg);
+  border-radius: calc(var(--radius-2xl) - 1px);
   overflow: hidden;
   animation: fadeIn var(--duration-normal) var(--ease-out);
   /* Lyrics scale with their column (cqi), so they fill it at any window size. */
@@ -500,6 +501,10 @@ html[data-immersive][data-window] #app.app--queue-open {
   background: var(--color-bg);
 }
 
+html[data-window="floating"] .now-playing {
+  border-radius: calc(var(--stage-radius) - 1px);
+}
+
 html[data-immersive] .now-playing {
   position: fixed;
   /* Covers the frame: the whole window when maximized, the floating window otherwise. */
@@ -507,6 +512,7 @@ html[data-immersive] .now-playing {
   top: var(--frame-y);
   width: var(--frame-w);
   height: var(--frame-h);
+  border-radius: 0;
   z-index: var(--z-modal);
   --lyrics-font-size: clamp(1.875rem, 7.2cqi, 4rem);
 }
