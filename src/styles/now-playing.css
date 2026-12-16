@@ -472,7 +472,19 @@
 
 .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
   max-width: min(572px, calc(var(--frame-h) * 0.56));
-  max-width: min(572px, calc((100cqh - 172px) * 1.1));
+  /* By the height there is, and clear of the top bar's buttons at the right. */
+  max-width: min(572px, calc((100cqh - 172px) * 1.1), calc(100cqw - 330px));
+}
+
+/* Too narrow for the buttons to sit beside the cover: it starts below them. */
+@container main (max-width: 830px) {
+  .now-playing[data-lyrics-size="off"] .now-playing__body {
+    margin-top: 0;
+  }
+
+  .now-playing[data-lyrics-size="off"] .now-playing__art-wrapper {
+    max-width: min(572px, calc((100cqh - 172px) * 1.1));
+  }
 }
 
 .now-playing[data-lyrics-size="off"] .now-playing__info {
