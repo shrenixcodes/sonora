@@ -509,6 +509,26 @@ describe("Catalog", () => {
       expect(fetcher).toHaveBeenCalledTimes(10);
     });
 
+    it("leaves out a song that was unliked while the list was still loading", async () => {
+      const answers: ((value: unknown) => void)[] = [];
+      const fetcher = vi.fn((r: CatalogRequest): Promise<unknown> =>
+        r.kind === "likedSongs" ? new Promise((resolve) => answers.push(resolve)) : Promise.resolve({}),
+      );
+      const cat = new Catalog(fetcher);
+      const liked = (list: { tracks: { id: string }[] }) => list.tracks.map((t) => t.id);
+
+      const loading = cat.getLikedSongs();
+      await cat.rateTrack("s1", false);
+      answers[0]({ contents: [row("s1"), row("s2")] });
+      expect(liked(await loading)).toEqual(["s2"]);
+
+      // That list was out of date, so it is asked for again; liked elsewhere since, the song is back.
+      const again = cat.getLikedSongs();
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]({ contents: [row("s1"), row("s2")] });
+      expect(liked(await again)).toEqual(["s1", "s2"]);
+    });
+
     it("invalidates cached liked songs only when rateTrack succeeds", async () => {
       const fetcher = vi
         .fn(async (r: CatalogRequest): Promise<unknown> => {

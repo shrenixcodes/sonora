@@ -257,6 +257,9 @@ export class Catalog {
   private artists = new BoundedCache<string, { page: ArtistPage; at: number }>(MAX_CACHED_ARTISTS);
   private library = new Map<string, { value: unknown; at: number }>();
   private cacheEpoch = 0;
+  /** Likes and unlikes YouTube Music has taken, counted, and at which count each unliked song came. */
+  private ratings = 0;
+  private readonly unliked = new Map<string, number>();
   /** How many pages each Home page has loaded, to cap how far it goes. */
   private homePages = new WeakMap<HomePage, number>();
 
@@ -402,13 +405,16 @@ export class Catalog {
 
   /** Songs on the signed-in user's Liked Music playlist. */
   async getLikedSongs(options: { refresh?: boolean } = {}): Promise<TrackList> {
+    const since = this.ratings;
     const list = await this.cachedLibrary(
       "likedSongs",
       () => this.fetchTrackList({ kind: "likedSongs" }),
-      (res) => res.complete,
+      (res) => res.complete && this.ratings === since,
       options.refresh,
     );
-    return { tracks: [...list.tracks], complete: list.complete };
+    // A long list takes a while; a song unliked meanwhile can still be on a page that came before.
+    const tracks = list.tracks.filter((track) => (this.unliked.get(track.id) ?? 0) <= since);
+    return { tracks, complete: list.complete };
   }
 
   /** Songs in the signed-in user's YouTube Music listening history. */
@@ -430,6 +436,9 @@ export class Catalog {
       rating: isLiked ? "LIKE" : "INDIFFERENT",
     });
     this.library.delete("likedSongs");
+    this.ratings += 1;
+    if (isLiked) this.unliked.delete(videoId);
+    else this.unliked.set(videoId, this.ratings);
   }
 
   /** Playlists saved in the signed-in user's library. */
