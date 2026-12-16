@@ -11,6 +11,7 @@ All notable changes to Sonora are documented in this file.
 - A song that cannot be played no longer ends the music. Sonora says so and plays the next one after about three seconds, where it used to wait 15 seconds and stop for good. After three in a row it stops and offers to try again.
 - When the connection drops, the player says "Waiting for the internet…" and plays on from the same spot by itself once it is back. Longer drops used to leave the song stuck, and short ones could lower its quality for the rest of the session.
 - The song Sonora opens with has its lyrics and colors right away, instead of "No lyrics available" until Play was pressed. Moving its progress bar before playing works too: the song starts from there.
+- Pressing Play or Shuffle on a long playlist right after opening it plays the whole playlist. Only the songs loaded by then were queued before, about 100. With shuffle, the rest is mixed in as it loads.
 
 ### Lyrics
 - The lyrics page has a new look. The artwork and the lyrics each get half the window, both are larger, the line being sung is solid white, and the other lines are smaller and softer but still easy to read. The scroll bar is hidden. First and last lines can now sit in the middle too.

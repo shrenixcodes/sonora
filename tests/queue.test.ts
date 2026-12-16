@@ -115,6 +115,28 @@ describe("PlayQueue shuffled", () => {
     expect(ids(q.upcoming)).toEqual(["b", "c", "d"]);
   });
 
+  it("mixes the rest of a list in with what is still to come when shuffled", () => {
+    const q = new PlayQueue(seeded());
+    q.setShuffle(true);
+    const list = Array.from({ length: 300 }, (_, i) => track(`t${i}`));
+    q.set(list.slice(0, 100), list[40]);
+    const next = q.upcoming[0].id;
+    q.extend(list.slice(100));
+
+    expect(q.current?.id).toBe("t40");
+    expect(q.upcoming[0].id).toBe(next);
+    expect(new Set(ids(q.upcoming)).size).toBe(299);
+    // About two in three of any stretch come from the part that loaded late.
+    const late = ids(q.upcoming.slice(0, 90)).filter((id) => Number(id.slice(1)) >= 100).length;
+    expect(late).toBeGreaterThan(45);
+    expect(late).toBeLessThan(75);
+
+    const plain = new PlayQueue();
+    plain.set([track("a"), track("b")], track("a"));
+    plain.extend([track("b"), track("c")]);
+    expect(ids(plain.upcoming)).toEqual(["b", "c"]);
+  });
+
   it("reorders upcoming tracks without affecting current playing track", () => {
     const q = new PlayQueue();
     q.set(tracks, tracks[0]);

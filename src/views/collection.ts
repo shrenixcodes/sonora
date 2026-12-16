@@ -312,6 +312,12 @@ function renderYtmCollectionView(
   markPlaying: (track: Track | null) => void,
 ): void {
   let tracks: Track[] = [];
+  /** Set once the list is played from this page, so songs still loading join the queue. */
+  let playedFromHere = false;
+  const playFrom = (track: Track) => {
+    playedFromHere = true;
+    void playerEngine.playTrack(track, tracks);
+  };
   let resolvedId = target.id;
   let resolvedArtistName = target.kind === "album" ? target.subtitle.trim() : "";
   let resolvedArtistId: string | undefined;
@@ -326,7 +332,7 @@ function renderYtmCollectionView(
     attrs: { type: "button", disabled: "" },
     children: [el("span", { className: "btn__icon", html: icon("play") }), el("span", { text: "Play" })],
     onClick: () => {
-      if (tracks.length > 0) void playerEngine.playTrack(tracks[0], tracks);
+      if (tracks.length > 0) playFrom(tracks[0]);
     },
   }) as HTMLButtonElement;
 
@@ -335,6 +341,7 @@ function renderYtmCollectionView(
     attrs: { type: "button", disabled: "" },
     children: [el("span", { className: "btn__icon", html: icon("shuffle") }), el("span", { text: "Shuffle" })],
     onClick: () => {
+      playedFromHere = true;
       void playerEngine.playShuffled(tracks);
     },
   }) as HTMLButtonElement;
@@ -388,6 +395,8 @@ function renderYtmCollectionView(
     let trackListEl: HTMLElement | null = null;
     catalog
       .getPlaylistTracks(playlistId, (more) => {
+        // The queue goes on filling after the page is left.
+        if (playedFromHere && tracks.length > 0) playerEngine.extendQueue(tracks[0], more);
         if (!listHost.isConnected || !trackListEl) return;
         const offset = tracks.length;
         tracks = [...tracks, ...more];
@@ -397,7 +406,7 @@ function renderYtmCollectionView(
             createTrackRow({
               track,
               index: offset + i + 1,
-              onPlay: () => void playerEngine.playTrack(track, tracks),
+              onPlay: () => playFrom(track),
             }),
           );
         }
@@ -446,7 +455,7 @@ function renderYtmCollectionView(
             createTrackRow({
               track,
               index: idx + 1,
-              onPlay: () => void playerEngine.playTrack(track, tracks),
+              onPlay: () => playFrom(track),
             }),
           ),
         });

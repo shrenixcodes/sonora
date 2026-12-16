@@ -114,6 +114,24 @@ export class PlayQueue {
     if (this.position < 0) this.position = 0;
   }
 
+  /**
+   * Adds the rest of a list that started playing before it had all loaded.
+   * With shuffle on, its songs are mixed in with the ones still to come, so a
+   * long list is shuffled as if it had been complete from the start. The very
+   * next song stays next.
+   */
+  extend(tracks: Track[]): void {
+    const before = this.order.length;
+    this.append(tracks);
+    if (!this.shuffled) return;
+    const late = this.order.splice(before);
+    const first = Math.min(this.position + 2, this.order.length);
+    for (const index of late) {
+      const at = first + Math.floor(this.random() * (this.order.length - first + 1));
+      this.order.splice(at, 0, index);
+    }
+  }
+
   /** Inserts a track to play immediately after the current one. */
   playNext(track: Track): void {
     const existingIndex = this.tracks.findIndex((t) => t.id === track.id);

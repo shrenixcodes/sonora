@@ -199,7 +199,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    */
   extendQueue(listStart: Track, more: Track[]): void {
     if (this.queue.all[0]?.id !== listStart.id) return;
-    this.queue.append(more);
+    this.queue.extend(more);
     this.persistPlaybackState();
     this.emit("queueChange", this.queue.all);
   }
