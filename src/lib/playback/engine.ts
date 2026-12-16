@@ -93,6 +93,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private isRepeatingCurrent = false;
   /** True when currentTrack was restored from storage and has not yet been loaded in the webview. */
   private needsInitialLoad = false;
+  /** Where the song being loaded starts, until the page has got there. */
+  private startsAt = 0;
 
   constructor(private readonly bridge: PlaybackBridge = ytmBridge) {
     super();
@@ -210,7 +212,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     }
     // The page never loaded a track that failed, so "play" would resume whatever it last had.
     if (this.needsInitialLoad || this.state.status === "error") {
-      this.load(this.state.currentTrack);
+      this.loadCurrentTrack();
       return;
     }
     this.send({ action: this.state.status === "playing" ? "pause" : "play" });
@@ -218,7 +220,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
 
   resume(): void {
     if ((this.needsInitialLoad || this.state.status === "error") && this.state.currentTrack) {
-      this.load(this.state.currentTrack);
+      this.loadCurrentTrack();
       return;
     }
     this.send({ action: "play" });
@@ -264,6 +266,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     if (this.state.isAd) return; // ads play out in full
     const clamped = Math.max(0, Math.min(seconds, this.state.duration || seconds));
     this.setTime(clamped);
+    // Nothing is loaded yet after a launch: the song starts from here once it is played.
+    if (this.needsInitialLoad) return;
     this.send({ action: "seek", value: clamped });
   }
 
@@ -513,7 +517,9 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
           this.setCurrent({ ...current, duration: Math.round(report.duration) }, false);
         }
       }
-      this.setTime(report.ad ? 0 : report.currentTime);
+      // The page reports zero for a moment before it has got to the start asked for.
+      if (report.ad || report.duration > 0) this.startsAt = 0;
+      this.setTime(report.ad ? 0 : report.currentTime || this.startsAt);
       if (report.paused) this.stopTicker();
       else this.startTicker();
     }
@@ -605,7 +611,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
    * start tracks nobody waits for. The queue and the interface move with every
    * tap, but a run of them loads once, for the track the user stops on.
    */
-  private load(track: Track, fromSkip = false, repeatingCurrent = false): void {
+  private load(track: Track, fromSkip = false, repeatingCurrent = false, at = 0): void {
     const replacedId = this.state.currentTrack?.id;
     if (replacedId && replacedId !== track.id) this.outgoingIds.add(replacedId);
     this.outgoingIds.delete(track.id);
@@ -618,7 +624,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.clearFailedSkipTimer();
     this.state.duration = track.duration || 0;
     this.state.audioInfo = null;
-    this.setTime(0);
+    this.startsAt = at;
+    this.setTime(at);
     this.emit("stateChange", this.currentState);
 
     if (!this.bridge.available) {
@@ -634,7 +641,7 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     const stillSkipping = fromSkip && Date.now() - this.lastSkipAt < SKIP_SETTLE_MS;
     if (fromSkip) this.lastSkipAt = Date.now();
     if (!stillSkipping) {
-      this.send({ action: "load", value: track.id });
+      this.send(at > 0 ? { action: "loadAt", value: { id: track.id, at } } : { action: "load", value: track.id });
       this.settleOn(track);
       return;
     }
@@ -715,6 +722,16 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.emit("lyricsChange", null);
   }
 
+  /**
+   * Looks up the song restored at launch, so its lyrics and colors are there
+   * before it is played. It has not been played, so it stays out of the history.
+   */
+  lookUpRestoredTrack(): void {
+    if (!this.needsInitialLoad || !this.state.currentTrack) return;
+    this.startLyrics(this.state.currentTrack.id);
+    this.lookUp(this.state.currentTrack);
+  }
+
   private lookUp(track: Track): void {
     if (this.lyrics?.trackId === track.id) return;
     // Both arrive late. A reply for a track that has since been left behind
@@ -746,13 +763,21 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
     this.bridge.control(command).catch((err) => {
       // Only a failed load leaves nothing to play. A dropped play, seek or volume
       // command must not replace a working player with an error.
-      if (command.action === "load" && this.pendingId === command.value) {
+      const loading =
+        command.action === "load" ? command.value : command.action === "loadAt" ? command.value.id : undefined;
+      if (loading !== undefined && loading === this.pendingId) {
         if (typeof err === "string" && INVALID_ID.test(err)) this.failLoad(LOAD_FAILED_MESSAGE);
         else this.fail(err);
       } else {
         console.warn(`[PlaybackEngine] "${command.action}" command failed`, err);
       }
     });
+  }
+
+  /** Loads the current song again after it failed, or for the first time after a launch, from where the bar is. */
+  private loadCurrentTrack(): void {
+    if (!this.state.currentTrack) return;
+    this.load(this.state.currentTrack, false, false, this.needsInitialLoad ? this.state.currentTime : 0);
   }
 
   private reloadCurrentTrack(): void {

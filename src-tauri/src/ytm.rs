@@ -136,6 +136,11 @@ pub enum YtmCommand {
     Seek(f64),
     Volume(f64),
     Load(String),
+    /// Loads a song to start `at` seconds in.
+    LoadAt {
+        id: String,
+        at: f64,
+    },
     /// Lets the page's current song be heard: Sonora accepted it (see the
     /// "Only Sonora decides" invariant in ytm_bridge.js).
     Adopt(String),
@@ -236,6 +241,15 @@ fn command_script(command: &YtmCommand) -> Option<String> {
             "window.__sonoraBridge ? window.__sonoraBridge.exec(\"load\", \"{id}\") \n             : location.assign(\"/watch?v={id}\");"
         ));
     }
+    if let YtmCommand::LoadAt { id, at } = command {
+        if !is_valid_video_id(id) || !at.is_finite() || *at < 0.0 {
+            return None;
+        }
+        let seconds = at.floor();
+        return Some(format!(
+            "window.__sonoraBridge ? window.__sonoraBridge.exec(\"load\", \"{id}\", {at}) : location.assign(\"/watch?v={id}&t={seconds}\");"
+        ));
+    }
     if let YtmCommand::Adopt(id) = command {
         if !is_valid_video_id(id) {
             return None;
@@ -313,7 +327,7 @@ pub fn ytm_control<R: Runtime>(app: AppHandle<R>, command: YtmCommand) -> Result
         .get_webview_window(YTM_LABEL)
         .ok_or("YouTube Music window is not available")?;
 
-    if let YtmCommand::Load(id) = &command {
+    if let YtmCommand::Load(id) | YtmCommand::LoadAt { id, .. } = &command {
         if !is_valid_video_id(id) {
             return Err(format!("invalid video id: {id}"));
         }
@@ -325,7 +339,12 @@ pub fn ytm_control<R: Runtime>(app: AppHandle<R>, command: YtmCommand) -> Result
         // on YouTube Music yet, such as one left on a sign-in hop, has to
         // navigate, and reloading the whole app is what that costs.
         if window.url().is_ok_and(|u| is_sign_in_page(&u)) {
-            let url = Url::parse(&format!("{YTM_HOME}watch?v={id}")).map_err(|e| e.to_string())?;
+            let start = match &command {
+                YtmCommand::LoadAt { at, .. } if at.is_finite() => at.max(0.0).floor(),
+                _ => 0.0,
+            };
+            let url = Url::parse(&format!("{YTM_HOME}watch?v={id}&t={start}"))
+                .map_err(|e| e.to_string())?;
             return window.navigate(url).map_err(|e| e.to_string());
         }
     }
@@ -697,6 +716,14 @@ mod tests {
         assert!(command_script(&YtmCommand::Load("a\");alert(1)//".into())).is_none());
         assert!(command_script(&YtmCommand::Load("short".into())).is_none());
 
+        let load_at = |id: &str, at: f64| command_script(&YtmCommand::LoadAt { id: id.into(), at });
+        let script = load_at("dQw4w9WgXcQ", 90.5).unwrap();
+        assert!(script.contains("exec(\"load\", \"dQw4w9WgXcQ\", 90.5)"));
+        assert!(script.contains("/watch?v=dQw4w9WgXcQ&t=90\""));
+        assert!(load_at("a\");alert(1)//", 1.0).is_none());
+        assert!(load_at("dQw4w9WgXcQ", -1.0).is_none());
+        assert!(load_at("dQw4w9WgXcQ", f64::NAN).is_none());
+
         let adopt = command_script(&YtmCommand::Adopt("dQw4w9WgXcQ".into())).unwrap();
         assert!(adopt.contains("exec(\"adopt\", \"dQw4w9WgXcQ\")"));
         assert!(command_script(&YtmCommand::Adopt("a\");alert(1)//".into())).is_none());
@@ -998,6 +1025,16 @@ mod tests {
         assert_eq!(seek, YtmCommand::Seek(12.0));
         let next: YtmCommand = serde_json::from_str(r#"{"action":"next"}"#).unwrap();
         assert_eq!(next, YtmCommand::Next);
+        let load_at: YtmCommand =
+            serde_json::from_str(r#"{"action":"loadAt","value":{"id":"dQw4w9WgXcQ","at":90.5}}"#)
+                .unwrap();
+        assert_eq!(
+            load_at,
+            YtmCommand::LoadAt {
+                id: "dQw4w9WgXcQ".into(),
+                at: 90.5
+            }
+        );
         assert!(serde_json::from_str::<YtmCommand>(r#"{"action":"runScript"}"#).is_err());
     }
 }
