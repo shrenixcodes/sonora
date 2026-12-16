@@ -137,6 +137,18 @@ describe("PlayQueue shuffled", () => {
     expect(ids(plain.upcoming)).toEqual(["b", "c"]);
   });
 
+  it("keeps songs added with Play Next together when the rest of a shuffled list arrives", () => {
+    for (let seed = 1; seed < 20; seed++) {
+      const q = new PlayQueue(seeded(seed));
+      q.setShuffle(true);
+      q.set(tracks, tracks[0]);
+      q.playNext(track("second"));
+      q.playNext(track("first"));
+      q.extend(Array.from({ length: 50 }, (_, i) => track(`late${i}`)));
+      expect(ids(q.upcoming).slice(0, 2)).toEqual(["first", "second"]);
+    }
+  });
+
   it("reorders upcoming tracks without affecting current playing track", () => {
     const q = new PlayQueue();
     q.set(tracks, tracks[0]);
@@ -260,6 +272,37 @@ describe("createQueuePanel", () => {
     const initialState = queuePanel.isOpen;
     closeBtn?.click();
     expect(queuePanel.isOpen).toBe(!initialState);
+  });
+
+  it("keeps its rows when a song change is announced twice, and follows every real change", () => {
+    const current = vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const upcoming = vi.spyOn(playerEngine, "upcoming", "get").mockReturnValue(tracks.slice(1, 4));
+    const titles = (panel: HTMLElement) =>
+      [...panel.querySelectorAll(".queue-row__title")].map((title) => title.textContent);
+    try {
+      const panel = createQueuePanel();
+      const row = panel.querySelector(".queue-row--upcoming");
+      playerEngine.emit("trackChange", tracks[0]);
+      playerEngine.emit("queueChange", tracks);
+      expect(panel.querySelector(".queue-row--upcoming")).toBe(row);
+
+      // Same length, new order.
+      upcoming.mockReturnValue([tracks[2], tracks[1], tracks[3]]);
+      playerEngine.emit("queueChange", tracks);
+      expect(titles(panel)).toEqual(["a", "c", "b", "d"]);
+
+      // The same song with a corrected title.
+      current.mockReturnValue({ ...tracks[0], title: "Corrected" });
+      playerEngine.emit("trackChange", tracks[0]);
+      expect(titles(panel)[0]).toBe("Corrected");
+
+      upcoming.mockReturnValue([]);
+      playerEngine.emit("queueChange", tracks);
+      expect(titles(panel)).toEqual(["Corrected"]);
+    } finally {
+      current.mockRestore();
+      upcoming.mockRestore();
+    }
   });
 
   it("plays a row after slight pointer movement and reorders only from its grip", () => {
