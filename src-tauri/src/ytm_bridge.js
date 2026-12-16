@@ -1675,6 +1675,7 @@
               window.history.replaceState(null, "", "/watch?v=" + encodeURIComponent(value));
             } catch {}
             if (!p || typeof p.loadVideoById !== "function") {
+              send("opening");
               location.assign("/watch?v=" + encodeURIComponent(value) + (startAt ? "&t=" + Math.floor(startAt) : ""));
             } else if (startAt) p.loadVideoById(value, startAt);
             else p.loadVideoById(value);

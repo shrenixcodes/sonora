@@ -346,6 +346,14 @@ describe("YouTube Music's own sound", () => {
     });
   });
 
+  it("tells Sonora when a song has to wait for YouTube Music to open first", () => {
+    openPage();
+    const { bridge, location } = loadBridge("navigate", "/");
+    bridge.exec("load", SONG);
+    expect(location.assign).toHaveBeenCalledWith(`/watch?v=${SONG}`);
+    expect(reports("opening")).toMatchObject([{ asked: SONG }]);
+  });
+
   it("is never mistaken for Sonora's: every report says which song Sonora last asked for", () => {
     const page = openPage();
     const { bridge } = loadBridge();

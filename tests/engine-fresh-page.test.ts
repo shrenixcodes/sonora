@@ -129,6 +129,36 @@ describe("when the YouTube Music page has loaded again", () => {
     expect(engine.currentTrack?.id).toBe(A);
   });
 
+  // On a slow line YouTube Music itself can take longer to open than a song may
+  // take to start. Skipping to the next song only made it open all over again.
+  it("waits for YouTube Music to open instead of blaming the song", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { engine, freshPage, commands } = setup();
+    void engine.playTrack(list[0], list);
+    engine.handleBridgeState(report({ ...empty, asked: A, reason: "opening" }));
+    vi.advanceTimersByTime(15_100);
+    expect(engine.currentState.status).toBe("error");
+    vi.advanceTimersByTime(10_000);
+    expect(engine.currentTrack?.id).toBe(A);
+
+    freshPage({ asked: A, videoId: A });
+    expect(commands()).toContainEqual({ action: "load", value: A });
+    engine.handleBridgeState(report({ reason: "play", asked: A }));
+    expect(engine.currentState).toMatchObject({ status: "playing", error: undefined });
+    expect(engine.currentTrack?.id).toBe(A);
+  });
+
+  it("does not run through the queue while the PC is offline", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { engine } = setup();
+    void engine.playTrack(list[0], list);
+    vi.advanceTimersByTime(60_000);
+    expect(engine.currentState.status).toBe("error");
+    expect(engine.currentTrack?.id).toBe(A);
+    expect(engine.canRetry).toBe(true);
+  });
+
   it("starts a song over that had run to its end, instead of at its last second", () => {
     storage.saveSettings({ autoPlayNext: false });
     const { engine, freshPage, commands } = setup();

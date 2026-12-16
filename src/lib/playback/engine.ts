@@ -97,6 +97,8 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private isRepeatingCurrent = false;
   /** True when the page does not have currentTrack: not played since Sonora opened, or lost with a page that loaded again. */
   private needsInitialLoad = false;
+  /** The song being loaded has to wait for YouTube Music itself, which is still opening. */
+  private pageOpening = false;
   /** Where the song being loaded starts, until the page has got there. */
   private startsAt = 0;
 
@@ -382,6 +384,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
       this.setUpFreshPage(report);
       return;
     }
+    if (report.reason === "opening") {
+      this.pageOpening = true;
+      return;
+    }
     // Media keys and the system media controls skip through Sonora's queue.
     if (report.reason === "media-next") {
       this.next();
@@ -560,9 +566,11 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private setUpFreshPage(report: YtmState): void {
     this.sendVolume();
     const track = this.state.currentTrack;
-    if (!track || this.needsInitialLoad || this.state.status === "error") return;
+    const tookTooLong = this.pageOpening && this.state.status === "error";
+    this.pageOpening = false;
+    if (!track || this.needsInitialLoad || (this.state.status === "error" && !tookTooLong)) return;
     // A page Sonora opened on the song has it already, unless YouTube Music dropped it on the way.
-    if (report.asked === track.id && report.videoId === track.id) return;
+    if (report.asked === track.id && report.videoId === track.id && !tookTooLong) return;
     this.state.isAd = false;
     if (this.state.status === "paused") this.needsInitialLoad = true;
     // The clock on screen ran on while the page was gone; the last report is where the song got to.
@@ -855,7 +863,10 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   private armLoadTimer(trackId: string): void {
     this.clearLoadTimer();
     this.loadTimer = window.setTimeout(() => {
-      if (this.pendingId === trackId) this.failLoad(LOAD_FAILED_MESSAGE);
+      if (this.pendingId !== trackId) return;
+      // Not the song's fault; it is tried again once YouTube Music is there.
+      if (this.pageOpening) this.fail(LOAD_FAILED_MESSAGE);
+      else this.failLoad(LOAD_FAILED_MESSAGE);
     }, LOAD_TIMEOUT_MS);
   }
 
@@ -883,13 +894,14 @@ export class PlaybackEngine extends EventEmitter<PlaybackEvents> {
   /**
    * The current song cannot be played. Says so for a moment and moves on, so
    * one broken song does not end the music. After a few in a row it stops:
-   * running through the rest of the queue would not help either.
+   * running through the rest of the queue would not help either. Nor does it
+   * while the PC is offline.
    */
   private failLoad(message: string): void {
     this.fail(message);
     this.failedInARow += 1;
     const hasNext = this.queue.upcoming.length > 0 || (this.state.repeat === "all" && this.queue.all.length > 1);
-    if (!hasNext || this.state.repeat === "one") return;
+    if (!hasNext || this.state.repeat === "one" || !navigator.onLine) return;
     if (this.failedInARow >= MAX_FAILED_IN_A_ROW) {
       this.state.error = SEVERAL_FAILED_MESSAGE;
       this.emit("stateChange", this.currentState);
