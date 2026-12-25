@@ -37,6 +37,27 @@ describe("YouTube Music player ad filtering", () => {
     expect(result).not.toHaveProperty("playerAds");
   });
 
+  it("removes the fields a newer filter list names", () => {
+    const listed = source.replace("const LISTED_FIELDS = [];", 'const LISTED_FIELDS = ["newAdBreaks"];');
+    expect(listed).not.toBe(source);
+    const context = vm.createContext({ location: { hostname: "music.youtube.com" } });
+    vm.runInContext("globalThis.window = globalThis; window.top = window;", context);
+    vm.runInContext(listed, context);
+    const result = vm.runInContext(`JSON.parse('{"videoDetails":{},"adSlots":[1],"newAdBreaks":[1]}')`, context);
+    expect(Object.keys(result)).toEqual(["videoDetails"]);
+  });
+
+  it("filters a response written into the page and several sent together", () => {
+    const context = page();
+    expect(vm.runInContext("window.ytInitialPlayerResponse", context)).toBeUndefined();
+    vm.runInContext(`var ytInitialPlayerResponse = {videoDetails: {title: "Song"}, adPlacements: [1], adSlots: [1]};`, context);
+    expect(Object.keys(vm.runInContext("ytInitialPlayerResponse", context))).toEqual(["videoDetails"]);
+
+    const parts = vm.runInContext(`JSON.parse('[{"playerResponse":{"videoDetails":{},"adSlots":[1]}},{"response":{}},[1],null]')`, context);
+    expect(parts[0].playerResponse).not.toHaveProperty("adSlots");
+    expect(parts).toHaveLength(4);
+  });
+
   it("handles wrapped player responses without changing unrelated JSON", () => {
     const context = page();
     const result = vm.runInContext(`JSON.parse('{"playerResponse":{"playabilityStatus":{"status":"OK"},"adPlacements":[{}]},"adSlots":["other"]}')`, context);
