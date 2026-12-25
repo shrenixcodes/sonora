@@ -12,6 +12,10 @@
   flex-wrap: wrap;
 }
 
+.search__filters[hidden] {
+  display: none;
+}
+
 .search__filter-chip {
   padding: var(--space-1) var(--space-4);
   font-size: var(--text-sm);

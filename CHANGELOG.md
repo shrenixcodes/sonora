@@ -6,6 +6,9 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Search
+- Paste a YouTube or YouTube Music link to a song or video into the search bar and Sonora shows exactly that one, ready to play. Links from the Share button and to Shorts work too.
+
 ---
 
 ## [0.11.29] – 2026-12-17

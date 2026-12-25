@@ -560,6 +560,27 @@ describe("YouTube Music bridge script", () => {
     }
   });
 
+  it("looks up a linked video without touching the player", async () => {
+    setupPage({ ad: false });
+    (window as unknown as { ytcfg: { get: (k: string) => unknown } }).ytcfg = {
+      get: (key) => (key === "INNERTUBE_CONTEXT" ? { client: { clientName: "WEB_REMIX" } } : undefined),
+    };
+    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => "{}" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const address = location.href;
+    try {
+      loadBridge().request(20, { kind: "video", videoId: "jNQXAC9IVRw" });
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock.mock.calls[0][0]).toContain("/youtubei/v1/next?");
+      expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string)).toMatchObject({ videoId: "jNQXAC9IVRw" });
+      expect(location.href).toBe(address);
+    } finally {
+      vi.unstubAllGlobals();
+      delete (window as unknown as { ytcfg?: unknown }).ytcfg;
+    }
+  });
+
   it("keeps YouTube Music's service worker from running", async () => {
     const unregister = vi.fn(() => Promise.resolve(true));
     const register = vi.fn(() => Promise.resolve({}));

@@ -52,6 +52,8 @@ function requestBody(request: CatalogRequest): { endpoint: string; query: string
       return { endpoint: "browse", query: "", body: { browseId: request.id } };
     case "watchPlaylist":
       return { endpoint: "next", query: "", body: { playlistId: request.id, enablePersistentPlaylistPanel: true, isAudioOnly: true } };
+    case "video":
+      return { endpoint: "next", query: "", body: { videoId: request.videoId, enablePersistentPlaylistPanel: true, isAudioOnly: true } };
     case "continuation": {
       const token = encodeURIComponent(decodeURIComponent(request.token));
       return {
@@ -115,6 +117,13 @@ describe("YouTube Music, live", () => {
   it("a mix still lists its songs", async () => {
     const tracks = await catalog().getPlaylistTracks(MIX_ID);
     expect(tracks.length).toBeGreaterThanOrEqual(10);
+  }, TIMEOUT_MS);
+
+  it("a linked song and an ordinary YouTube video are still found by id", async () => {
+    const song = await catalog().getVideo("5NV6Rdv1a3I");
+    expect(song?.title.toLowerCase()).toContain("get lucky");
+    const video = await catalog().getVideo("jNQXAC9IVRw");
+    expect(video).toMatchObject({ title: "Me at the zoo", artist: "jawed" });
   }, TIMEOUT_MS);
 
   it("an artist page still has its name and top songs", async () => {
