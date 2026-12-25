@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Sonora's own Discord application, which carries its icon and art assets.
+/// Sonora's own Discord application, which carries its name and icon.
 pub const DEFAULT_DISCORD_CLIENT_ID: &str = "1580371651663630429";
 
 /// Used as the activity name when a track has no usable title. Otherwise the
@@ -15,6 +15,17 @@ const ACTIVITY_NAME: &str = "Sonora";
 
 /// Where the presence card sends people; GitHub redirects it to the newest release.
 const LATEST_RELEASE_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
+
+/// Pictures for the card, taken from the repository. The Discord application
+/// has no art assets, and Discord leaves out a picture it does not know
+/// without reporting an error.
+const PLAYING_BADGE_URL: &str =
+    "https://raw.githubusercontent.com/shrenixcodes/sonora/main/docs/images/discord-playing.png";
+const PAUSED_BADGE_URL: &str =
+    "https://raw.githubusercontent.com/shrenixcodes/sonora/main/docs/images/discord-paused.png";
+/// Shown for a song without artwork of its own.
+const ICON_URL: &str =
+    "https://raw.githubusercontent.com/shrenixcodes/sonora/main/src-tauri/icons/128x128@2x.png";
 
 /// How often to look for Discord again while it is not running yet, or has
 /// gone away. People open Sonora and Discord in either order.
@@ -225,6 +236,16 @@ fn sanitize_text<'a>(s: &'a str, fallback: &'a str) -> Cow<'a, str> {
     Cow::Owned(cut)
 }
 
+/// Song details for the card. Discord rejects the whole activity over a text of
+/// one character, so a song called "7" gets an invisible second one.
+fn song_text<'a>(s: &'a str, fallback: &'a str) -> Cow<'a, str> {
+    let trimmed = s.trim();
+    if trimmed.chars().count() == 1 {
+        return Cow::Owned(format!("{trimmed}\u{200b}"));
+    }
+    sanitize_text(trimmed, fallback)
+}
+
 /// Artwork Discord will accept; anything else is left off so the rest of the
 /// activity still shows.
 fn usable_artwork(url: &str) -> Option<&str> {
@@ -283,25 +304,24 @@ impl Presence {
         // Discord shows the image text as the card's third line, under the
         // artist. Without an album it is left off rather than repeating the
         // title the card already has as its name.
-        let album = sanitize_text(payload.album.as_deref().unwrap_or(""), "");
+        let album = song_text(payload.album.as_deref().unwrap_or(""), "");
         if !album.is_empty() {
             assets = assets.large_text(album);
         }
-        if let Some(art) = payload.artwork_url.as_deref().and_then(usable_artwork) {
-            assets = assets.large_image(art);
-        }
+        let artwork = payload.artwork_url.as_deref().and_then(usable_artwork);
+        assets = assets.large_image(artwork.unwrap_or(ICON_URL));
         assets = if payload.is_playing {
-            assets.small_image("play").small_text("Playing")
+            assets.small_image(PLAYING_BADGE_URL).small_text("Playing")
         } else {
-            assets.small_image("pause").small_text("Paused")
+            assets.small_image(PAUSED_BADGE_URL).small_text("Paused")
         };
 
         let mut act = activity::Activity::new()
-            .name(sanitize_text(&payload.title, ACTIVITY_NAME))
+            .name(song_text(&payload.title, ACTIVITY_NAME))
             .activity_type(activity::ActivityType::Listening)
             .status_display_type(activity::StatusDisplayType::Details)
-            .details(sanitize_text(&payload.title, "Sonora Track"))
-            .state(sanitize_text(&payload.artist, "YouTube Music"))
+            .details(song_text(&payload.title, "Sonora Track"))
+            .state(song_text(&payload.artist, "YouTube Music"))
             .assets(assets)
             .buttons(vec![activity::Button::new(
                 "Get Sonora",
@@ -485,6 +505,45 @@ mod tests {
 
         let exact = "a".repeat(MAX_TEXT_CHARS);
         assert_eq!(sanitize_text(&exact, "Fallback"), exact.as_str());
+    }
+
+    #[test]
+    fn one_character_song_details_are_kept() {
+        let mut p = payload(true);
+        p.title = "7".into();
+        p.artist = " U ".into();
+        p.album = Some("恋".into());
+        let json =
+            serde_json::to_value(Presence::new(p, 1_000).activity()).expect("serialization failed");
+        assert_eq!(json["name"], "7\u{200b}");
+        assert_eq!(json["details"], "7\u{200b}");
+        assert_eq!(json["state"], "U\u{200b}");
+        assert_eq!(json["assets"]["large_text"], "恋\u{200b}");
+    }
+
+    /// Discord drops a picture it does not know, so each must be a web address
+    /// of a file that is really in the repository.
+    #[test]
+    fn card_pictures_are_files_in_the_repository() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        for url in [PLAYING_BADGE_URL, PAUSED_BADGE_URL, ICON_URL] {
+            let path = url
+                .strip_prefix("https://raw.githubusercontent.com/shrenixcodes/sonora/main/")
+                .expect("picture outside the repository");
+            assert!(root.join(path).is_file(), "{path} is missing");
+            assert_eq!(usable_artwork(url), Some(url));
+        }
+
+        let mut p = payload(false);
+        p.artwork_url = None;
+        let json =
+            serde_json::to_value(Presence::new(p, 1_000).activity()).expect("serialization failed");
+        assert_eq!(json["assets"]["small_image"], PAUSED_BADGE_URL);
+        assert_eq!(json["assets"]["large_image"], ICON_URL);
+        let json = serde_json::to_value(Presence::new(payload(true), 1_000).activity())
+            .expect("serialization failed");
+        assert_eq!(json["assets"]["small_image"], PLAYING_BADGE_URL);
+        assert_eq!(json["assets"]["large_image"], "https://example.com/art.jpg");
     }
 
     #[test]
