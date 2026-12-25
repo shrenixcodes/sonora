@@ -33,8 +33,6 @@ const MAX_CONTINUATION_CHARS: usize = 4096;
 /// Catalog replies are JSON from YouTube Music's own API; a home feed is well under this.
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const BRIDGE_SCRIPT: &str = include_str!("ytm_bridge.js");
-#[cfg(windows)]
-const AD_FILTER_SCRIPT: &str = include_str!("ytm_ad_filter.js");
 
 #[cfg(windows)]
 #[path = "adblock.rs"]
@@ -176,7 +174,7 @@ pub fn create_window<R: Runtime>(app: &AppHandle<R>, shared_profile: bool) -> ta
         builder.data_directory(app.path().app_data_dir()?.join(LEGACY_PROFILE))
     };
     #[cfg(windows)]
-    let builder = builder.initialization_script(AD_FILTER_SCRIPT);
+    let builder = builder.initialization_script(adblock::page_script(app));
     let window = builder
         .title("Sign in to YouTube Music")
         .inner_size(1000.0, 720.0)

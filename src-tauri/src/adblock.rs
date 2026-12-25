@@ -1,13 +1,13 @@
 //! Request filtering for the YouTube Music webview on Windows.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use adblock::{
     engine::Engine,
     lists::{FilterSet, ParseOptions, RuleTypes},
     request::Request,
 };
-use tauri::{Runtime, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, take_pwstr,
 };
@@ -39,6 +39,17 @@ const LISTS: [(&str, &str, &str, &str); 4] = [
         include_str!("../filters/brave-unbreak.txt"),
     ),
 ];
+/// Where Brave keeps its rule for the ad fields in YouTube Music's player
+/// responses. Only the field names are read from it (`listed_ad_fields`): its
+/// other rules are for iOS, so the engine never sees them.
+const AD_FIELDS_LIST: (&str, &str, &str) = (
+    "brave-ios-specific.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-ios-specific.txt",
+    "! Brave IOS specific filters",
+);
+const MAX_AD_FIELDS: usize = 16;
+const PAGE_SCRIPT: &str = include_str!("ytm_ad_filter.js");
+const LISTED_FIELDS_SLOT: &str = "const LISTED_FIELDS = [];";
 const MAX_LIST_BYTES: u64 = 5 * 1024 * 1024;
 const REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 /// Part of the compiled engine's cache key; change it when list handling changes.
@@ -50,23 +61,91 @@ fn valid_list(content: &str, title: &str) -> bool {
         && content.lines().take(20).any(|line| line.starts_with(title))
 }
 
+fn cached_list(cache: Option<&Path>, name: &str, title: &str) -> Option<String> {
+    let path = cache?.join(name);
+    if std::fs::metadata(&path).ok()?.len() > MAX_LIST_BYTES {
+        return None;
+    }
+    std::fs::read_to_string(path)
+        .ok()
+        .filter(|content| valid_list(content, title))
+}
+
 fn load_lists(cache: Option<&Path>) -> Vec<String> {
     LISTS
         .iter()
         .map(|(name, _, title, bundled)| {
-            cache
-                .and_then(|directory| {
-                    let path = directory.join(name);
-                    let size = std::fs::metadata(&path).ok()?.len();
-                    if size > MAX_LIST_BYTES {
-                        return None;
-                    }
-                    std::fs::read_to_string(path).ok()
-                })
-                .filter(|content| valid_list(content, title))
-                .unwrap_or_else(|| (*bundled).to_owned())
+            cached_list(cache, name, title).unwrap_or_else(|| (*bundled).to_owned())
         })
         .collect()
+}
+
+/// Whether "ad" or "ads" is a word of its own in a camelCase name, as in
+/// `adSlots` or `playerAds`. Nothing playback needs is called that, so a wrong
+/// or tampered list cannot have Sonora remove something else.
+fn names_ads(field: &str) -> bool {
+    field.len() <= 40
+        && field.chars().all(|c| c.is_ascii_alphanumeric())
+        && field.char_indices().any(|(at, _)| {
+            let rest = &field[at..];
+            let Some(after) = rest
+                .strip_prefix("Ad")
+                .or_else(|| rest.strip_prefix("ad").filter(|_| at == 0))
+            else {
+                return false;
+            };
+            let after = after.strip_prefix('s').unwrap_or(after);
+            after.chars().next().is_none_or(|c| c.is_ascii_uppercase())
+        })
+}
+
+/// The fields Brave removes from YouTube Music's player responses, read from
+/// rules such as `music.youtube.com##+js(json-prune, playerResponse.adSlots adSlots)`.
+fn listed_ad_fields(list: &str) -> Vec<&str> {
+    let mut fields = Vec::new();
+    for line in list.lines() {
+        let Some((sites, rule)) = line.trim().split_once("##+js(json-prune") else {
+            continue;
+        };
+        if !sites.split(',').any(|site| site == "music.youtube.com") {
+            continue;
+        }
+        let paths = rule.trim_end_matches(')').split(',').nth(1).unwrap_or("");
+        for path in paths.split_whitespace() {
+            let path = path.strip_prefix("[].").unwrap_or(path);
+            let field = path.strip_prefix("playerResponse.").unwrap_or(path);
+            if names_ads(field) && !fields.contains(&field) && fields.len() < MAX_AD_FIELDS {
+                fields.push(field);
+            }
+        }
+    }
+    fields
+}
+
+fn page_script_with(list: Option<&str>) -> String {
+    let fields = list.map(listed_ad_fields).unwrap_or_default();
+    // Letters and digits only, so the names need no escaping.
+    let names: Vec<String> = fields.iter().map(|name| format!("\"{name}\"")).collect();
+    PAGE_SCRIPT.replacen(
+        LISTED_FIELDS_SLOT,
+        &format!("const LISTED_FIELDS = [{}];", names.join(", ")),
+        1,
+    )
+}
+
+fn cache_dir<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path()
+        .app_cache_dir()
+        .ok()
+        .map(|path| path.join("adblock"))
+}
+
+/// The script that takes ads out of player responses, with the field names from
+/// the last list downloaded. It has to be in place before the page loads, so a
+/// list that arrives while Sonora runs counts from the next start.
+pub fn page_script<R: Runtime>(app: &AppHandle<R>) -> String {
+    let (name, _, title) = AD_FIELDS_LIST;
+    page_script_with(cached_list(cache_dir(app).as_deref(), name, title).as_deref())
 }
 
 fn build_engine(lists: &[String]) -> Engine {
@@ -100,7 +179,7 @@ fn fingerprint(lists: &[String]) -> u64 {
     hash
 }
 
-fn engine_path(cache: &Path, lists: &[String]) -> std::path::PathBuf {
+fn engine_path(cache: &Path, lists: &[String]) -> PathBuf {
     cache.join(format!("engine-{:016x}.dat", fingerprint(lists)))
 }
 
@@ -157,7 +236,8 @@ fn refresh_lists(cache: &Path) -> bool {
         .build();
     let agent = ureq::Agent::new_with_config(config);
     let mut changed = false;
-    for (name, url, title, _) in LISTS {
+    let lists = LISTS.map(|(name, url, title, _)| (name, url, title));
+    for (name, url, title) in lists.into_iter().chain([AD_FIELDS_LIST]) {
         let path = cache.join(name);
         let fresh = std::fs::metadata(&path)
             .and_then(|m| m.modified())
@@ -184,7 +264,7 @@ fn refresh_lists(cache: &Path) -> bool {
             && std::fs::write(&temporary, content).is_ok()
             && std::fs::rename(&temporary, &path).is_ok()
         {
-            changed = true;
+            changed |= name != AD_FIELDS_LIST.0;
         } else {
             let _ = std::fs::remove_file(temporary);
         }
@@ -224,13 +304,7 @@ fn request_kind(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> &'static str {
 }
 
 pub fn attach<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
-    use tauri::Manager;
-    let cache = window
-        .app_handle()
-        .path()
-        .app_cache_dir()
-        .ok()
-        .map(|path| path.join("adblock"));
+    let cache = cache_dir(window.app_handle());
     let window = window.clone();
     std::thread::spawn(move || {
         let engine = std::sync::Arc::new(std::sync::RwLock::new(load_engine(cache.as_deref())));
@@ -408,6 +482,49 @@ mod tests {
             "image",
             "GET"
         ));
+    }
+
+    #[test]
+    fn reads_the_ad_fields_from_braves_youtube_music_rule() {
+        let rule = "m.youtube.com,music.youtube.com##+js(json-prune, playerResponse.adPlacements \
+                    playerResponse.playerAds [].playerResponse.adSlots adSlots newAdBreaks important)";
+        assert_eq!(
+            listed_ad_fields(rule),
+            ["adPlacements", "playerAds", "adSlots", "newAdBreaks"]
+        );
+        assert_eq!(
+            listed_ad_fields("music.youtube.com##+js(json-prune-fetch-response, adUnits, , x)"),
+            ["adUnits"]
+        );
+        for other in [
+            "www.youtube.com##+js(json-prune, adSlots)",
+            "! music.youtube.com##+js(json-prune, adSlots)",
+            "notmusic.youtube.com##+js(json-prune, adSlots)",
+            "music.youtube.com##+js(json-prune, entries.[-].command.adClientParams.isAd)",
+            "music.youtube.com##+js(json-prune)",
+            "",
+        ] {
+            assert!(listed_ad_fields(other).is_empty(), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_list_can_never_remove_what_playback_needs() {
+        let rule = "music.youtube.com##+js(json-prune, videoDetails streamingData \
+                    playabilityStatus playerConfig adaptiveFormats loadAddress heartbeatParams \
+                    adSlots\"];alert(1);[\" adSlots.x)";
+        assert!(listed_ad_fields(rule).is_empty());
+        assert_eq!(page_script_with(Some(rule)), PAGE_SCRIPT);
+    }
+
+    #[test]
+    fn puts_the_listed_fields_into_the_page_script() {
+        assert_eq!(PAGE_SCRIPT.matches(LISTED_FIELDS_SLOT).count(), 1);
+        assert_eq!(page_script_with(None), PAGE_SCRIPT);
+        let script = page_script_with(Some(
+            "music.youtube.com##+js(json-prune, adSlots newAdBreaks)",
+        ));
+        assert!(script.contains(r#"const LISTED_FIELDS = ["adSlots", "newAdBreaks"];"#));
     }
 
     fn engine_files(cache: &Path) -> Vec<String> {
