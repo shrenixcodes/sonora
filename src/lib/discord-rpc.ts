@@ -170,6 +170,8 @@ export class DiscordRpcService {
 
     const isPlaying = presencePlaying(state);
     const justStarted = this.wasLoading && state.status === "playing";
+    // A song on repeat loads again under the same id, so only its clock tells that it started over.
+    const startsLoading = !this.wasLoading && state.status === "loading";
     this.wasLoading = state.status === "loading";
     const trackChanged =
       !this.lastActivity ||
@@ -192,7 +194,7 @@ export class DiscordRpcService {
     // the bar away.
     const heldAtEnd = currentDuration !== undefined && state.currentTime >= currentDuration - 1;
     const seekDetected =
-      state.status !== "loading" &&
+      (state.status !== "loading" || startsLoading) &&
       !heldAtEnd &&
       Math.abs(expectedElapsed - state.currentTime) > (justStarted ? MAX_START_DRIFT_S : MAX_DRIFT_S);
 

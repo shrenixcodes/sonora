@@ -82,6 +82,15 @@ describe("what Discord is told when the song changes", () => {
     clock.mockRestore();
   });
 
+  it("hears a repeated song start over at once", () => {
+    playerEngine.handleBridgeState(report({ currentTime: 199 }));
+    while (playerEngine.currentState.repeat !== "one") playerEngine.cycleRepeat();
+    invoke.mockClear();
+    playerEngine.handleBridgeState(report({ reason: "ended", paused: true, currentTime: 200 }));
+    expect(sent().at(-1)).toMatchObject({ title: "Song a", isPlaying: true, elapsedSeconds: 0 });
+    playerEngine.cycleRepeat();
+  });
+
   it("still hears a real pause, and a song that cannot play", () => {
     playerEngine.handleBridgeState(report({ reason: "pause", paused: true, currentTime: 121 }));
     expect(sent().at(-1)).toMatchObject({ isPlaying: false });

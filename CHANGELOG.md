@@ -10,6 +10,11 @@ All notable changes to Sonora are documented in this file.
 - Sonora now learns from Brave's filter list, which it downloads once a day, which parts of YouTube Music's player data are ads. If YouTube renames them, ads are kept out from the next start after the list has changed, without waiting for an update to Sonora.
 - Ads written into YouTube Music's page itself are removed too.
 
+### Discord
+- The card shows a play or pause badge on the artwork. Sonora asked Discord for pictures that were never uploaded there, and Discord left them out without a word. Songs without artwork show the Sonora icon.
+- Songs, artists and albums with a name of one character, such as "7", show that name instead of "Sonora Track".
+- With repeat one on, the progress bar starts over together with the song. It could stay at the end for a while.
+
 ### Search
 - Paste a YouTube or YouTube Music link to a song or video into the search bar and Sonora shows exactly that one. Links from the Share button and to Shorts work too. YouTube Music only plays music, so other videos, such as vlogs and live streams, show up but say they cannot be played.
 
