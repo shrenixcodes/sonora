@@ -2,7 +2,8 @@ name: YouTube Music check
 
 # Sonora reads YouTube Music's own page data, which YouTube can change without
 # notice. Once a day this runs Sonora's catalog code on live data (signed out)
-# and opens an issue when it stops working, before users find empty pages.
+# and opens an issue when it stops working, before users find empty pages. It
+# also compares the ad fields Sonora removes with those of the big filter lists.
 
 on:
   schedule:
@@ -49,7 +50,9 @@ jobs:
           existing="$(gh issue list --state open --search "\"$title\" in:title" --json number -q '.[0].number')"
           body="The daily live check could not read YouTube Music: $RUN_URL
 
-          If the log shows an HTTP error, YouTube may only have been unreachable from GitHub; run the check again before changing anything. If a page came back but a check found nothing, YouTube has likely changed its data and Sonora's parsers (src/lib/ytm/parse.ts) need updating."
+          If the log shows an HTTP error, YouTube may only have been unreachable from GitHub; run the check again before changing anything. If a page came back but a check found nothing, YouTube has likely changed its data and Sonora's parsers (src/lib/ytm/parse.ts) need updating.
+
+          If the ad fields check failed, a filter list removes a field Sonora does not have built in: add it to AD_FIELDS in src-tauri/src/ytm_ad_filter.js."
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "Failed again: $RUN_URL"
           else
