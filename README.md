@@ -83,7 +83,7 @@ Color tokens, presets, and capture guidelines live in [DESIGN.md](DESIGN.md), [d
 ## Features
 
 ### Playback, Queue & Discovery
-- **Search & Catalog Browsing:** Debounced search across **Songs**, **Albums**, **Artists**, **Playlists**, and **Videos** (with automatic audio playback fallback for music uploaded as YouTube videos), plus Home mood chips, Explore's 8 Mood & Genre shortcuts, and dedicated Artist & Collection pages.
+- **Search & Catalog Browsing:** Debounced search across **Songs**, **Albums**, **Artists**, **Playlists**, and **Videos** (with automatic audio playback fallback for music uploaded as YouTube videos), pasted YouTube and YouTube Music song or video links, plus Home mood chips, Explore's 8 Mood & Genre shortcuts, and dedicated Artist & Collection pages.
 - **Queue & Song Radio:** Persistent player dock with elastic seek bar, **Up Next** side drawer with grip-handle drag reordering, **Autoplay Next**, shuffle/repeat (`Off`, `All`, `One`), and **Song Radio** (queues up to 25 YouTube Music recommendations and replenishes automatically).
 - **Song Context Menu & Local Playlists:** Right-click (or press `Shift+F10` / `ContextMenu`) on tracks to **Play Next**, **Add to Queue**, **Add to Playlist**, **Start Song Radio**, **Go to Artist**, **Go to Album**, or **Copy Link**. Local Sonora playlists and history are stored separately from YouTube Music account playlists, while liked songs and history sync when signed in.
 - **Windows Media Controls (SMTC):** Supports keyboard hardware media keys and Windows lock-screen / overlay transport controls.

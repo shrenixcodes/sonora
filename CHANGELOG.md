@@ -6,6 +6,9 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Search
+- Paste a YouTube or YouTube Music link to a song or video into the search bar and Sonora shows exactly that one. Links from the Share button and to Shorts work too. YouTube Music only plays music, so other videos, such as vlogs and live streams, show up but say they cannot be played.
+
 ---
 
 ## [0.11.29] – 2026-12-17

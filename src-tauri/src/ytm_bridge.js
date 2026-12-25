@@ -1572,6 +1572,10 @@
         // Mixes made for the user have no playlist page; their songs come from a watch queue.
         endpoint = "next";
         body = { playlistId: String(request.id), enablePersistentPlaylistPanel: true, isAudioOnly: true };
+      } else if (request.kind === "video") {
+        // Only reads the song's details; the player is not involved.
+        endpoint = "next";
+        body = { videoId: String(request.videoId), enablePersistentPlaylistPanel: true, isAudioOnly: true };
       } else if (request.kind === "continuation") {
         // Older list pages read the token from the URL, newer ones from the body.
         const token = encodeURIComponent(decodeURIComponent(String(request.token)));

@@ -398,6 +398,12 @@ export class Catalog {
     return results.tracks ?? [];
   }
 
+  /** One song or video by its id, or null when YouTube Music doesn't have it. */
+  async getVideo(videoId: string): Promise<Track | null> {
+    const response = await this.fetch({ kind: "video", videoId });
+    return parseWatchPlaylist(response).find((track) => track.id === videoId) ?? null;
+  }
+
   /** Name and picture of the signed-in Google account. */
   async getAccountProfile(): Promise<AccountProfile | null> {
     return parseAccountProfile(await this.fetch({ kind: "accountInfo" }));

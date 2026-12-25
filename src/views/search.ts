@@ -2,7 +2,8 @@
  * Search view.
  *
  * Songs from YouTube Music matching the titlebar search field. Shows a prompt
- * when empty, a busy state while searching, and a retry on failure.
+ * when empty, a busy state while searching, and a retry on failure. A pasted
+ * YouTube link shows the song or video it leads to.
  */
 
 import { el } from "@/lib/dom";
@@ -16,6 +17,7 @@ import { playerEngine } from "@/lib/playback/engine";
 import { storage } from "@/lib/storage";
 import { router } from "@/lib/router";
 import { searchQuery } from "@/lib/search-query";
+import { videoIdFromLink } from "@/lib/youtube-link";
 import { createCollectionCard } from "@/components/shelves";
 import type { Track } from "@/types/music";
 
@@ -99,10 +101,48 @@ export function renderSearch(container: HTMLElement): void {
     );
   }
 
+  function showTracks(title: string, tracks: Track[]): void {
+    results.removeAttribute("aria-busy");
+    results.replaceChildren(
+      el("section", {
+        className: "section",
+        children: [
+          el("div", {
+            className: "section__header",
+            children: [el("h2", { className: "section__title", text: title })],
+          }),
+          el("div", {
+            className: "track-list",
+            children: tracks.map((track, i) =>
+              createTrackRow({
+                track,
+                index: i + 1,
+                onPlay: () => playSearchResult(track),
+              }),
+            ),
+          }),
+        ],
+      }),
+    );
+    markPlaying(playerEngine.currentTrack);
+  }
+
   async function search(query: string): Promise<void> {
+    const linkedId = videoIdFromLink(query);
+    // A link leads to one song or video, so there is nothing to filter.
+    filterBar.hidden = linkedId !== null;
     results.setAttribute("aria-busy", "true");
-    results.replaceChildren(el("p", { className: "empty-state__description", text: `Searching YouTube Music for “${query}”…` }));
+    const progress = linkedId ? "Opening your YouTube link…" : `Searching YouTube Music for “${query}”…`;
+    results.replaceChildren(el("p", { className: "empty-state__description", text: progress }));
     try {
+      if (linkedId) {
+        const track = await catalog.getVideo(linkedId);
+        if (query !== searchQuery.value || !results.isConnected) return;
+        if (track) showTracks("From your link", [track]);
+        else showState("Nothing at that link", "The song or video may be private, removed, or not available on YouTube Music.");
+        return;
+      }
+
       const filterAtStart = activeFilter;
       const res = await catalog.search(query, filterAtStart);
       // Ignore answers that arrive after the query or filter has moved on
@@ -115,29 +155,7 @@ export function renderSearch(container: HTMLElement): void {
           showState(`No ${filterOption.label.toLowerCase()} found`, "Try different words, or check your spelling.");
           return;
         }
-        results.removeAttribute("aria-busy");
-        results.replaceChildren(
-          el("section", {
-            className: "section",
-            children: [
-              el("div", {
-                className: "section__header",
-                children: [el("h2", { className: "section__title", text: filterOption.label })],
-              }),
-              el("div", {
-                className: "track-list",
-                children: songs.map((song, i) =>
-                  createTrackRow({
-                    track: song,
-                    index: i + 1,
-                    onPlay: () => playSearchResult(song),
-                  }),
-                ),
-              }),
-            ],
-          }),
-        );
-        markPlaying(playerEngine.currentTrack);
+        showTracks(filterOption.label, songs);
       } else {
         const collections = res.collections ?? [];
         if (collections.length === 0) {
@@ -171,7 +189,7 @@ export function renderSearch(container: HTMLElement): void {
         attrs: { type: "button", [RETRY_ON_RECONNECT]: "" },
         onClick: () => search(query),
       });
-      showState("Search didn't work", message, canRetry ? retry : undefined);
+      showState(linkedId ? "Couldn't open that link" : "Search didn't work", message, canRetry ? retry : undefined);
     }
   }
 
@@ -187,7 +205,8 @@ export function renderSearch(container: HTMLElement): void {
     }
     if (debounceTimer !== null) window.clearTimeout(debounceTimer);
     if (!query) {
-      showState("Find your music", "Type in the search bar above to find songs on YouTube Music.");
+      filterBar.hidden = false;
+      showState("Find your music", "Type in the search bar above to find songs on YouTube Music, or paste a YouTube link.");
       return;
     }
     debounceTimer = window.setTimeout(() => search(query), DEBOUNCE_MS);

@@ -559,6 +559,11 @@ pub enum YtmRequest {
     WatchPlaylist {
         id: String,
     },
+    /// Title, artist and artwork of one song or video.
+    Video {
+        #[serde(rename = "videoId")]
+        video_id: String,
+    },
     /// Next page of a list the page already returned.
     Continuation {
         token: String,
@@ -585,7 +590,7 @@ impl YtmRequest {
             | YtmRequest::LibraryArtists
             | YtmRequest::AccountInfo
             | YtmRequest::Explore => Ok(()),
-            YtmRequest::Rate { video_id, .. } => {
+            YtmRequest::Rate { video_id, .. } | YtmRequest::Video { video_id } => {
                 if is_valid_video_id(video_id) {
                     Ok(())
                 } else {
@@ -1122,6 +1127,16 @@ mod tests {
         .unwrap();
         assert!(rate_script.contains(
             r#"window.__sonoraBridge.request(6, {"kind":"rate","videoId":"dQw4w9WgXcQ","rating":"LIKE"});"#
+        ));
+
+        let video = |id: &str| YtmRequest::Video {
+            video_id: id.into(),
+        };
+        assert!(video("dQw4w9WgXcQ").validate().is_ok());
+        assert!(video("dQw4w9WgXc\"").validate().is_err());
+        let video_script = request_script(8, &video("dQw4w9WgXcQ")).unwrap();
+        assert!(video_script.contains(
+            r#"window.__sonoraBridge.request(8, {"kind":"video","videoId":"dQw4w9WgXcQ"});"#
         ));
 
         let history_script = request_script(5, &YtmRequest::History).unwrap();

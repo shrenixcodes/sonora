@@ -23,6 +23,7 @@ export type CatalogRequest =
   | { kind: "playlist"; id: string }
   | { kind: "artist"; id: string }
   | { kind: "watchPlaylist"; id: string }
+  | { kind: "video"; videoId: string }
   | { kind: "continuation"; token: string };
 
 interface CatalogResponse {
