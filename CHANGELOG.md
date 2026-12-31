@@ -6,6 +6,10 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.12.37] – 2026-12-31
+
 ### Ad filtering
 - Sonora now learns from Brave's filter list, which it downloads once a day, which parts of YouTube Music's player data are ads. If YouTube renames them, ads are kept out from the next start after the list has changed, without waiting for an update to Sonora.
 - Ads written into YouTube Music's page itself are removed too.
@@ -17,6 +21,9 @@ All notable changes to Sonora are documented in this file.
 
 ### Search
 - Paste a YouTube or YouTube Music link to a song or video into the search bar and Sonora shows exactly that one. Links from the Share button and to Shorts work too. YouTube Music only plays music, so other videos, such as vlogs and live streams, show up but say they cannot be played.
+
+### Maintenance
+- The bundled ad filter lists are refreshed to 31 Dec 2026.
 
 ---
 
