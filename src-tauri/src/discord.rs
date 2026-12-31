@@ -1,6 +1,9 @@
-use discord_rich_presence::{DiscordIpc, DiscordIpcClient, activity};
+use discord_rich_presence::{DiscordIpc, activity, error::Error};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::borrow::Cow;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Write};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -35,6 +38,9 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(15);
 /// way to notice that Discord restarted and dropped the old connection, and a
 /// song can play for minutes without anything else changing.
 const REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+
+/// How often to look whether Discord has closed a connection while a song shows.
+const CHECK_INTERVAL: Duration = Duration::from_secs(5);
 
 /// How long a change waits before it is sent. Sonora reports a song change as
 /// a few updates within a second (the song, then its length once the player
@@ -339,72 +345,238 @@ impl Presence {
     }
 }
 
-struct Connection {
-    ipc: DiscordIpcClient,
+/// Where Discord listens; a number follows.
+const PIPE_PREFIX: &str = r"\\.\pipe\discord-ipc-";
+
+/// How many numbers Discord tries when it opens a pipe.
+const PIPE_COUNT: usize = 10;
+
+/// The message kind with which either side ends a connection.
+const OP_CLOSE: u32 = 2;
+
+/// How long a pipe may take to answer. One that never does must not hold up the
+/// others, nor the worker for good.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// One pipe to Discord. The crate's own client always takes the first pipe it
+/// finds, and Discord opens one for each account that is signed in.
+struct PipeClient {
     client_id: String,
+    path: String,
+    pipe: Option<File>,
 }
 
-fn connect(client_id: &str) -> Option<Connection> {
-    let mut ipc = DiscordIpcClient::new(client_id);
-    match ipc.connect() {
-        Ok(()) => Some(Connection {
-            ipc,
-            client_id: client_id.to_string(),
-        }),
-        Err(e) => {
-            log::debug!("Discord IPC connection failed: {:?}", e);
-            None
+impl PipeClient {
+    /// Connects and returns the id of the account behind the pipe.
+    fn open(&mut self) -> Result<Option<String>, Error> {
+        self.connect_ipc()?;
+        self.send(json!({ "v": 1, "client_id": self.client_id }), 0)?;
+        let (_, reply) = self.recv()?;
+        if reply["evt"] != "READY" {
+            return Err(Error::IPCConnectionFailed);
         }
+        Ok(reply["data"]["user"]["id"].as_str().map(str::to_string))
     }
-}
 
-fn disconnect(connection: &mut Option<Connection>) {
-    if let Some(mut old) = connection.take() {
-        let _ = old.ipc.close();
-    }
-}
-
-/// Sends the presence, connecting first if needed. A dead connection (Discord
-/// restarted since the last write) is replaced once before giving up until
-/// the next retry.
-fn deliver(connection: &mut Option<Connection>, presence: &Presence) -> bool {
-    for _ in 0..2 {
-        if connection
-            .as_ref()
-            .is_some_and(|c| c.client_id != presence.client_id())
-        {
-            disconnect(connection);
-        }
-        if connection.is_none() {
-            *connection = connect(presence.client_id());
-        }
-        let Some(conn) = connection.as_mut() else {
-            return false;
-        };
-        match conn.ipc.set_activity(presence.activity()) {
-            Ok(()) => return true,
-            Err(e) => {
-                log::debug!("Discord set_activity failed: {:?}; reconnecting", e);
-                disconnect(connection);
+    /// Reads what Discord has sent since the last look, and is false once it has
+    /// closed the connection. Switching accounts in Discord does that, but
+    /// leaves the pipe open: writing to it still works and reaches nobody.
+    fn is_alive(&mut self) -> bool {
+        loop {
+            match self.pipe.as_ref().map(has_data) {
+                Some(Ok(true)) => {}
+                Some(Ok(false)) => return true,
+                Some(Err(_)) | None => return false,
+            }
+            match self.recv() {
+                Ok((OP_CLOSE, _)) | Err(_) => return false,
+                Ok((_, reply)) if reply["evt"] == "ERROR" => {
+                    log::debug!("Discord rejected an update: {}", reply["data"]["message"]);
+                }
+                Ok(_) => {}
             }
         }
     }
-    false
 }
 
-/// Removes the activity from Discord. A failed write means the connection is
-/// dead, so it is dropped and made again on the next delivery.
-fn clear(connection: &mut Option<Connection>) {
-    if let Some(conn) = connection.as_mut()
-        && let Err(e) = conn.ipc.clear_activity()
-    {
-        log::debug!("Discord clear_activity failed: {:?}", e);
-        disconnect(connection);
+impl DiscordIpc for PipeClient {
+    fn get_client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    fn connect_ipc(&mut self) -> Result<(), Error> {
+        let pipe = OpenOptions::new().read(true).write(true).open(&self.path);
+        self.pipe = Some(pipe.map_err(|_| Error::IPCConnectionFailed)?);
+        Ok(())
+    }
+
+    fn write(&mut self, data: &[u8]) -> Result<(), Error> {
+        let pipe = self.pipe.as_mut().ok_or(Error::NotConnected)?;
+        pipe.write_all(data).map_err(Error::WriteError)
+    }
+
+    fn read(&mut self, buffer: &mut [u8]) -> Result<(), Error> {
+        let pipe = self.pipe.as_mut().ok_or(Error::NotConnected)?;
+        let deadline = Instant::now() + REPLY_TIMEOUT;
+        let mut filled = 0;
+        while filled < buffer.len() {
+            if !has_data(pipe).map_err(Error::ReadError)? {
+                if Instant::now() >= deadline {
+                    return Err(Error::ReadError(io::ErrorKind::TimedOut.into()));
+                }
+                thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            match pipe.read(&mut buffer[filled..]) {
+                Ok(0) => return Err(Error::ReadError(io::ErrorKind::UnexpectedEof.into())),
+                Ok(n) => filled += n,
+                Err(e) => return Err(Error::ReadError(e)),
+            }
+        }
+        Ok(())
+    }
+
+    fn close(&mut self) -> Result<(), Error> {
+        let said_goodbye = self.send(json!({}), OP_CLOSE as u8);
+        self.pipe = None;
+        said_goodbye
+    }
+}
+
+/// Whether reading from the pipe would return at once.
+#[cfg(windows)]
+fn has_data(pipe: &File) -> io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{Foundation::HANDLE, System::Pipes::PeekNamedPipe};
+
+    let mut available = 0;
+    // SAFETY: the handle stays open for as long as `pipe` is borrowed.
+    unsafe {
+        PeekNamedPipe(
+            HANDLE(pipe.as_raw_handle()),
+            None,
+            0,
+            None,
+            Some(&mut available),
+            None,
+        )
+    }?;
+    Ok(available > 0)
+}
+
+#[cfg(not(windows))]
+fn has_data(_pipe: &File) -> io::Result<bool> {
+    Ok(true)
+}
+
+struct Connection {
+    ipc: PipeClient,
+    user_id: Option<String>,
+}
+
+/// Every Discord account the presence goes to. With two accounts signed in,
+/// Discord has a pipe for each, and the first can belong to the one the user is
+/// not looking at.
+struct Connections {
+    pipe_prefix: String,
+    open: Vec<Connection>,
+}
+
+impl Connections {
+    fn new(pipe_prefix: &str) -> Self {
+        Self {
+            pipe_prefix: pipe_prefix.to_string(),
+            open: Vec::new(),
+        }
+    }
+
+    /// Sends the presence to every account, and is true if it reached one.
+    /// Connections that died are dropped first, so they are made again along with
+    /// any new ones.
+    fn deliver(&mut self, presence: &Presence) -> bool {
+        if self
+            .open
+            .iter()
+            .any(|c| c.ipc.client_id != presence.client_id())
+        {
+            self.disconnect();
+        }
+        self.drop_closed();
+        self.open.retain_mut(|c| send_presence(c, presence));
+        for number in 0..PIPE_COUNT {
+            if let Some(mut connection) = self.connect(number, presence.client_id())
+                && send_presence(&mut connection, presence)
+            {
+                self.open.push(connection);
+            }
+        }
+        !self.open.is_empty()
+    }
+
+    /// Lets go of the connections Discord has closed; true if there were any.
+    fn drop_closed(&mut self) -> bool {
+        let before = self.open.len();
+        self.open.retain_mut(|c| c.ipc.is_alive());
+        self.open.len() < before
+    }
+
+    /// Connects to a pipe, unless that is done already or another pipe leads to
+    /// the same account, which would then show the song twice.
+    fn connect(&self, number: usize, client_id: &str) -> Option<Connection> {
+        let path = format!("{}{number}", self.pipe_prefix);
+        if self.open.iter().any(|c| c.ipc.path == path) {
+            return None;
+        }
+        let mut ipc = PipeClient {
+            client_id: client_id.to_string(),
+            path,
+            pipe: None,
+        };
+        let user_id = match ipc.open() {
+            Ok(user_id) => user_id,
+            Err(e) => {
+                log::debug!("Discord pipe {number} not usable: {e:?}");
+                return None;
+            }
+        };
+        if user_id.is_some() && self.open.iter().any(|c| c.user_id == user_id) {
+            let _ = ipc.close();
+            return None;
+        }
+        Some(Connection { ipc, user_id })
+    }
+
+    /// Removes the activity from every account. A failed write means the
+    /// connection is dead, so it is dropped and made again on the next delivery.
+    fn clear(&mut self) {
+        self.open.retain_mut(|c| match c.ipc.clear_activity() {
+            Ok(()) => true,
+            Err(e) => {
+                log::debug!("Discord clear_activity failed: {e:?}");
+                false
+            }
+        });
+    }
+
+    fn disconnect(&mut self) {
+        for mut old in self.open.drain(..) {
+            let _ = old.ipc.close();
+        }
+    }
+}
+
+fn send_presence(connection: &mut Connection, presence: &Presence) -> bool {
+    match connection.ipc.set_activity(presence.activity()) {
+        Ok(()) => true,
+        Err(e) => {
+            log::debug!("Discord set_activity failed: {e:?}; reconnecting");
+            false
+        }
     }
 }
 
 fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
-    let mut connection: Option<Connection> = None;
+    let mut connections = Connections::new(PIPE_PREFIX);
     let mut presence: Option<Presence> = None;
     let mut schedule = SendSchedule::default();
     let mut paused = PauseClock::default();
@@ -420,6 +592,11 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
                 .map_or(schedule.time_left(now), |left| {
                     left.min(schedule.time_left(now))
                 });
+            let wait = if connections.open.is_empty() {
+                wait
+            } else {
+                wait.min(CHECK_INTERVAL)
+            };
             receiver.recv_timeout(wait)
         } else {
             receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -434,10 +611,15 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
             Ok(DiscordCommand::ClearActivity) => {
                 presence = None;
                 paused.reset();
-                clear(&mut connection);
+                connections.clear();
                 continue;
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                // Another account was picked in Discord, or it restarted.
+                if connections.drop_closed() {
+                    schedule.on_change(Instant::now());
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => break,
         }
 
@@ -449,20 +631,20 @@ fn run_discord_worker(receiver: Receiver<DiscordCommand>) {
         }
         if paused.is_due(Instant::now()) {
             paused.hidden = true;
-            clear(&mut connection);
+            connections.clear();
             continue;
         }
         if !schedule.is_due(Instant::now()) {
             continue;
         }
-        if deliver(&mut connection, current) {
+        if connections.deliver(current) {
             schedule.on_sent(Instant::now());
         } else {
             schedule.on_failed(Instant::now());
         }
     }
 
-    disconnect(&mut connection);
+    connections.disconnect();
 }
 
 #[cfg(test)]
@@ -725,5 +907,219 @@ mod tests {
             Presence::new(payload(true), 0).client_id(),
             DEFAULT_DISCORD_CLIENT_ID
         );
+    }
+}
+
+/// The connections against pipes that answer the way Discord does.
+#[cfg(all(test, windows))]
+mod pipe_tests {
+    use super::*;
+    use serde_json::Value;
+    use std::os::windows::io::FromRawHandle;
+    use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, PIPE_TYPE_BYTE};
+    use windows::core::HSTRING;
+
+    fn prefix(test: &str) -> String {
+        format!(r"\\.\pipe\sonora-test-{}-{test}-", std::process::id())
+    }
+
+    fn presence() -> Presence {
+        let payload = DiscordActivityPayload {
+            title: "Test Track".into(),
+            artist: "Test Artist".into(),
+            album: None,
+            artwork_url: None,
+            duration_seconds: Some(180),
+            elapsed_seconds: Some(0),
+            is_playing: true,
+            client_id: None,
+        };
+        Presence::new(payload, 1_000)
+    }
+
+    fn receive(pipe: &mut File) -> io::Result<Value> {
+        let mut header = [0; 8];
+        pipe.read_exact(&mut header)?;
+        let length = u32::from_le_bytes(header[4..].try_into().unwrap());
+        let mut data = vec![0; length as usize];
+        pipe.read_exact(&mut data)?;
+        Ok(serde_json::from_slice(&data).unwrap())
+    }
+
+    /// Opens a pipe for an account and passes on what it is told after the
+    /// handshake. It ends once `commands` have come in, as when Discord quits.
+    /// Without an account it never answers.
+    fn discord(path: String, account: Option<&'static str>, commands: usize) -> Receiver<Value> {
+        discord_until(path, account, commands, false)
+    }
+
+    /// The same, but with `only_closes` it says goodbye at the end and leaves the
+    /// pipe open, as when another account is picked in Discord.
+    fn discord_until(
+        path: String,
+        account: Option<&'static str>,
+        commands: usize,
+        only_closes: bool,
+    ) -> Receiver<Value> {
+        // SAFETY: the pipe is created here and owned by the file alone.
+        let mut pipe = unsafe {
+            let handle = CreateNamedPipeW(
+                &HSTRING::from(path),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_BYTE,
+                1,
+                4096,
+                4096,
+                0,
+                None,
+            );
+            assert!(!handle.is_invalid());
+            File::from_raw_handle(handle.0)
+        };
+        let (told, hears) = channel();
+        thread::spawn(move || {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: the handle is open; an error only means the client was faster.
+            let _ = unsafe {
+                ConnectNamedPipe(
+                    windows::Win32::Foundation::HANDLE(pipe.as_raw_handle()),
+                    None,
+                )
+            };
+            receive(&mut pipe).unwrap();
+            let Some(id) = account else {
+                let _ = receive(&mut pipe);
+                return;
+            };
+            let ready = json!({ "evt": "READY", "data": { "user": { "id": id } } });
+            pipe.write_all(&message(1, &ready)).unwrap();
+            for _ in 0..commands {
+                let Ok(command) = receive(&mut pipe) else {
+                    return;
+                };
+                let _ = told.send(command);
+                let _ = pipe.write_all(&message(1, &json!({ "cmd": "SET_ACTIVITY" })));
+            }
+            if only_closes {
+                pipe.write_all(&message(OP_CLOSE, &json!({ "code": 1000 })))
+                    .unwrap();
+                while let Ok(command) = receive(&mut pipe) {
+                    let _ = told.send(command);
+                }
+            }
+            // The pipe goes first, so a closed channel means it is really gone.
+            drop(pipe);
+            drop(told);
+        });
+        hears
+    }
+
+    fn message(op: u32, content: &Value) -> Vec<u8> {
+        let content = content.to_string();
+        let mut bytes = op.to_le_bytes().to_vec();
+        bytes.extend((content.len() as u32).to_le_bytes());
+        bytes.extend(content.as_bytes());
+        bytes
+    }
+
+    fn title(told: &Receiver<Value>) -> Option<String> {
+        let command = told.recv_timeout(Duration::from_secs(5)).ok()?;
+        let name = &command["args"]["activity"]["name"];
+        Some(name.as_str().unwrap_or("cleared").to_string())
+    }
+
+    #[test]
+    fn every_signed_in_account_shows_the_song() {
+        let prefix = prefix("accounts");
+        let first = discord(format!("{prefix}3"), Some("1"), 9);
+        let second = discord(format!("{prefix}4"), Some("2"), 9);
+        let mut connections = Connections::new(&prefix);
+        assert!(connections.deliver(&presence()));
+        assert_eq!(title(&first).as_deref(), Some("Test Track"));
+        assert_eq!(title(&second).as_deref(), Some("Test Track"));
+
+        connections.clear();
+        assert_eq!(title(&first).as_deref(), Some("cleared"));
+        assert_eq!(title(&second).as_deref(), Some("cleared"));
+    }
+
+    #[test]
+    fn an_account_with_two_pipes_shows_the_song_once() {
+        let prefix = prefix("same");
+        let first = discord(format!("{prefix}0"), Some("1"), 9);
+        let _second = discord(format!("{prefix}1"), Some("1"), 9);
+        let mut connections = Connections::new(&prefix);
+        assert!(connections.deliver(&presence()));
+        assert_eq!(connections.open.len(), 1);
+        assert_eq!(title(&first).as_deref(), Some("Test Track"));
+    }
+
+    #[test]
+    fn an_account_that_signs_in_later_gets_the_song_too() {
+        let prefix = prefix("later");
+        let _first = discord(format!("{prefix}0"), Some("1"), 9);
+        let mut connections = Connections::new(&prefix);
+        assert!(connections.deliver(&presence()));
+        let second = discord(format!("{prefix}1"), Some("2"), 9);
+        assert!(connections.deliver(&presence()));
+        assert_eq!(title(&second).as_deref(), Some("Test Track"));
+    }
+
+    #[test]
+    fn a_pipe_that_never_answers_does_not_hold_up_the_others() {
+        let prefix = prefix("mute");
+        let _mute = discord(format!("{prefix}0"), None, 0);
+        let second = discord(format!("{prefix}1"), Some("2"), 9);
+        let mut connections = Connections::new(&prefix);
+        assert!(connections.deliver(&presence()));
+        assert_eq!(title(&second).as_deref(), Some("Test Track"));
+    }
+
+    #[test]
+    fn a_connection_discord_closed_is_made_again_though_its_pipe_stays_open() {
+        let prefix = prefix("switch");
+        let old = discord_until(format!("{prefix}3"), Some("1"), 1, true);
+        let mut connections = Connections::new(&prefix);
+        assert!(connections.deliver(&presence()));
+        assert!(title(&old).is_some());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !connections.drop_closed() {
+            assert!(Instant::now() < deadline, "the goodbye went unnoticed");
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        let new = discord(format!("{prefix}0"), Some("1"), 9);
+        assert!(connections.deliver(&presence()));
+        assert_eq!(title(&new).as_deref(), Some("Test Track"));
+        assert!(old.try_recv().is_err());
+    }
+
+    #[test]
+    fn answers_are_read_so_they_never_pile_up() {
+        let prefix = prefix("answers");
+        let told = discord(format!("{prefix}0"), Some("1"), 999);
+        let mut connections = Connections::new(&prefix);
+        for _ in 0..500 {
+            assert!(connections.deliver(&presence()));
+            assert!(title(&told).is_some());
+        }
+        assert_eq!(connections.open.len(), 1);
+    }
+
+    #[test]
+    fn a_restarted_discord_gets_the_song_again() {
+        let prefix = prefix("restart");
+        let old = discord(format!("{prefix}0"), Some("1"), 1);
+        let mut connections = Connections::new(&prefix);
+        assert!(connections.deliver(&presence()));
+        assert!(title(&old).is_some());
+        // The channel closes with the pipe: Discord has quit.
+        assert!(old.recv().is_err());
+
+        assert!(!connections.deliver(&presence()));
+        let new = discord(format!("{prefix}0"), Some("1"), 9);
+        assert!(connections.deliver(&presence()));
+        assert_eq!(title(&new).as_deref(), Some("Test Track"));
     }
 }

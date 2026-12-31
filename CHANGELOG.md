@@ -6,6 +6,10 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Discord
+- With two accounts signed in to Discord, the song now shows on both. It used to go to only one of them, often not the one you were looking at, so it seemed that nothing was shared.
+- After switching accounts in Discord the song comes back by itself. Discord ends the connection then, but Sonora did not notice and kept sending songs nobody received until it was restarted.
+
 ---
 
 ## [0.12.37] – 2026-12-31
