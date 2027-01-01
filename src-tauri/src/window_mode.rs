@@ -751,14 +751,21 @@ mod window_state {
     use std::time::Duration;
 
     use tauri::{Emitter, Runtime, WebviewWindow};
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 
     use crate::webview_memory::{MemoryTarget, set_memory_target};
-    use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
+    use windows::Win32::Graphics::Dwm::{
+        DWMNCRP_DISABLED, DWMWA_NCRENDERING_POLICY, DWMWA_TRANSITIONS_FORCEDISABLED,
+        DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
+    };
+    use windows::Win32::Graphics::Gdi::{
+        BLACKNESS, ClientToScreen, ExcludeClipRect, GetWindowDC, PatBlt, ReleaseDC,
+    };
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_STYLE, SC_MINIMIZE, SIZE_MAXIMIZED, SIZE_MINIMIZED, SIZE_RESTORED, STYLESTRUCT,
-        SW_MINIMIZE, ShowWindowAsync, WM_SIZE, WM_STYLECHANGING, WM_SYSCOMMAND,
+        GWL_STYLE, GetClientRect, GetWindowRect, SC_MINIMIZE, SIZE_MAXIMIZED, SIZE_MINIMIZED,
+        SIZE_RESTORED, STYLESTRUCT, SW_MINIMIZE, ShowWindowAsync, WM_NCACTIVATE, WM_NCPAINT,
+        WM_SIZE, WM_STYLECHANGING, WM_SYSCOMMAND,
     };
     use windows::core::BOOL;
 
@@ -828,18 +835,59 @@ mod window_state {
      * delay and fight them.
      */
     fn disable_native_transitions(hwnd: HWND) {
-        let disabled = BOOL::from(true);
-        // Safety: the attribute is a BOOL, passed by pointer with its size.
-        let result = unsafe {
+        if let Err(err) = set_attribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &BOOL::from(true)) {
+            log::warn!("could not turn off native window animations: {err}");
+        }
+    }
+
+    fn set_attribute<T>(
+        hwnd: HWND,
+        attribute: DWMWINDOWATTRIBUTE,
+        value: &T,
+    ) -> windows::core::Result<()> {
+        // Safety: the value is passed by pointer with its size.
+        unsafe {
             DwmSetWindowAttribute(
                 hwnd,
-                DWMWA_TRANSITIONS_FORCEDISABLED,
-                &disabled as *const BOOL as *const _,
-                std::mem::size_of::<BOOL>() as u32,
+                attribute,
+                value as *const T as *const _,
+                std::mem::size_of::<T>() as u32,
             )
-        };
-        if let Err(err) = result {
-            log::warn!("could not turn off native window animations: {err}");
+        }
+    }
+
+    /* -- No native frame ------------------------------------------------------
+     * The interface draws its own frame, but the window still has a bit of a
+     * native one. With a taskbar that hides itself, a maximized window leaves it
+     * one row of pixels to slide out over, and a minimized one keeps a title
+     * bar. Windows filled both in, which showed as a line across the picture of
+     * Sonora on the taskbar. They are kept transparent instead.
+     */
+    fn disable_native_frame(hwnd: HWND) {
+        if let Err(err) = set_attribute(hwnd, DWMWA_NCRENDERING_POLICY, &DWMNCRP_DISABLED) {
+            log::warn!("could not turn off the native window frame: {err}");
+        }
+    }
+
+    /// Clears everything around the client area. Black without alpha, which is
+    /// what GDI writes here, is transparent in this window.
+    fn clear_native_frame(hwnd: HWND) {
+        let (mut window, mut client, mut origin) =
+            (RECT::default(), RECT::default(), POINT::default());
+        // Safety: plain calls on a live window; the device context is released.
+        unsafe {
+            if GetWindowRect(hwnd, &mut window).is_err()
+                || GetClientRect(hwnd, &mut client).is_err()
+                || !ClientToScreen(hwnd, &mut origin).as_bool()
+            {
+                return;
+            }
+            let (left, top) = (origin.x - window.left, origin.y - window.top);
+            let dc = GetWindowDC(Some(hwnd));
+            ExcludeClipRect(dc, left, top, left + client.right, top + client.bottom);
+            let (width, height) = (window.right - window.left, window.bottom - window.top);
+            let _ = PatBlt(dc, 0, 0, width, height, BLACKNESS);
+            ReleaseDC(Some(hwnd), dc);
         }
     }
 
@@ -855,6 +903,14 @@ mod window_state {
     ) -> LRESULT {
         if on_window_state(hwnd, message, wparam) {
             return LRESULT(0);
+        }
+        if message == WM_NCPAINT {
+            clear_native_frame(hwnd);
+            return LRESULT(0);
+        }
+        if message == WM_NCACTIVATE {
+            // -1 has Windows change the active state without painting the frame.
+            return unsafe { DefSubclassProc(hwnd, message, wparam, LPARAM(-1)) };
         }
         if message == WM_STYLECHANGING && wparam.0 as i32 == GWL_STYLE.0 && lparam.0 != 0 {
             // Safety: for GWL_STYLE, lparam points to the STYLESTRUCT being applied.
@@ -885,6 +941,7 @@ mod window_state {
             });
         }));
         disable_native_transitions(hwnd);
+        disable_native_frame(hwnd);
         // Safety: the subclass lives as long as the window it is attached to.
         let installed = unsafe { SetWindowSubclass(hwnd, Some(on_message), SUBCLASS_ID, 0) };
         if !installed.as_bool() {
