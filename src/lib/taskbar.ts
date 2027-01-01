@@ -1,5 +1,5 @@
 /**
- * Like, Previous, Play/Pause and Next under Sonora's preview on the taskbar.
+ * Like, Previous, Play/Pause, Next and Repeat under Sonora's preview on the taskbar.
  *
  * Windows draws the buttons (taskbar.rs). This tells it what they should show
  * and does what the player bar's own buttons do when one is pressed.
@@ -7,7 +7,7 @@
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { PlaybackState } from "@/types/music";
+import type { PlaybackState, RepeatMode } from "@/types/music";
 import { likes } from "@/lib/likes";
 import { playerEngine } from "@/lib/playback/engine";
 
@@ -17,9 +17,10 @@ export interface TaskbarButtons {
   isLiked: boolean;
   isPlaying: boolean;
   canSkip: boolean;
+  repeat: RepeatMode;
 }
 
-export type TaskbarButton = "like" | "previous" | "play-pause" | "next";
+export type TaskbarButton = "like" | "previous" | "play-pause" | "next" | "repeat";
 
 export function taskbarButtons(state: PlaybackState, isLiked: (trackId: string) => boolean): TaskbarButtons {
   const track = state.currentTrack;
@@ -29,6 +30,7 @@ export function taskbarButtons(state: PlaybackState, isLiked: (trackId: string) 
     isPlaying: state.status === "playing",
     // Ads must play out, as in the player bar.
     canSkip: !state.isAd,
+    repeat: state.repeat,
   };
 }
 
@@ -47,6 +49,9 @@ export function pressTaskbarButton(button: TaskbarButton): void {
       break;
     case "next":
       playerEngine.next();
+      break;
+    case "repeat":
+      playerEngine.cycleRepeat();
       break;
   }
 }

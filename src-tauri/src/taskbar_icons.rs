@@ -8,9 +8,11 @@
 const GRID: f32 = 24.0;
 /// Samples per pixel and axis, to smooth the edges.
 const SAMPLES: u32 = 4;
-/// Half the line width of an outlined icon.
+/// Half the line width of an icon drawn in lines.
 const HALF_STROKE: f32 = 1.0;
 const ARC_STEPS: u32 = 24;
+/// How strong an icon is that stands for something switched off.
+const OFF_OPACITY: f32 = 0.45;
 
 type Point = (f32, f32);
 
@@ -22,16 +24,22 @@ pub enum Glyph {
     Play,
     Pause,
     Next,
+    RepeatOff,
+    RepeatAll,
+    RepeatOne,
 }
 
 impl Glyph {
-    pub const ALL: [Glyph; 6] = [
+    pub const ALL: [Glyph; 9] = [
         Glyph::Like,
         Glyph::Liked,
         Glyph::Previous,
         Glyph::Play,
         Glyph::Pause,
         Glyph::Next,
+        Glyph::RepeatOff,
+        Glyph::RepeatAll,
+        Glyph::RepeatOne,
     ];
 
     fn outlines(self) -> Vec<Vec<Point>> {
@@ -47,14 +55,29 @@ impl Glyph {
                 vec![(5.0, 4.0), (15.0, 12.0), (5.0, 20.0)],
                 bar(18.0, 5.0, 2.0, 14.0),
             ],
+            Glyph::RepeatOff | Glyph::RepeatAll => repeat_arrows(),
+            Glyph::RepeatOne => {
+                let mut lines = repeat_arrows();
+                lines.push(vec![(10.5, 10.0), (12.0, 8.75), (12.0, 15.25)]);
+                lines
+            }
+        }
+    }
+
+    fn opacity(self) -> f32 {
+        match self {
+            Glyph::RepeatOff => OFF_OPACITY,
+            _ => 1.0,
         }
     }
 
     fn covers(self, outlines: &[Vec<Point>], point: Point) -> bool {
         outlines.iter().any(|outline| match self {
-            Glyph::Like => near_outline(outline, point),
+            Glyph::Like | Glyph::RepeatOff | Glyph::RepeatAll | Glyph::RepeatOne => {
+                near_line(outline, point)
+            }
             // As wide as the empty heart, so liking a song does not shrink it.
-            Glyph::Liked => is_inside(outline, point) || near_outline(outline, point),
+            Glyph::Liked => is_inside(outline, point) || near_line(outline, point),
             _ => is_inside(outline, point),
         })
     }
@@ -75,8 +98,8 @@ pub fn draw(glyph: Glyph, size: u32, [red, green, blue]: [u8; 3]) -> Vec<u8> {
                     glyph.covers(&outlines, point)
                 })
                 .count() as u32;
-            let alpha = (covered * 255 / (SAMPLES * SAMPLES)) as u8;
-            pixels.extend_from_slice(&[blue, green, red, alpha]);
+            let alpha = (covered * 255 / (SAMPLES * SAMPLES)) as f32 * glyph.opacity();
+            pixels.extend_from_slice(&[blue, green, red, alpha as u8]);
         }
     }
     pixels
@@ -94,19 +117,40 @@ fn bar(x: f32, y: f32, width: f32, height: f32) -> Vec<Point> {
 /// Two half circles on top of a square standing on its corner.
 fn heart() -> Vec<Point> {
     const RADIUS: f32 = 5.5;
-    let mut outline = vec![(12.0, 21.23)];
-    let mut half_circle = |center_x: f32, start_degrees: f32| {
-        outline.extend((0..=ARC_STEPS).map(|step| {
-            let turned = 180.0 * step as f32 / ARC_STEPS as f32;
-            let (sin, cos) = (start_degrees + turned).to_radians().sin_cos();
-            (center_x + RADIUS * cos, 8.5 + RADIUS * sin)
-        }));
-    };
-    half_circle(7.05, 135.0);
-    half_circle(16.95, 225.0);
+    let tip = (12.0, 21.23);
+    let mut outline = vec![tip];
+    outline.extend(arc((7.05, 8.5), RADIUS, 135.0, 180.0));
+    outline.extend(arc((16.95, 8.5), RADIUS, 225.0, 180.0));
+    outline.push(tip);
     outline
 }
 
+/// Two arrows chasing each other around a rounded rectangle.
+fn repeat_arrows() -> Vec<Vec<Point>> {
+    let mut over = vec![(3.0, 11.0)];
+    over.extend(arc((7.0, 9.0), 4.0, 180.0, 90.0));
+    over.push((21.0, 5.0));
+    let mut under = vec![(21.0, 13.0)];
+    under.extend(arc((17.0, 15.0), 4.0, 0.0, 90.0));
+    under.push((3.0, 19.0));
+    vec![
+        over,
+        vec![(17.0, 1.0), (21.0, 5.0), (17.0, 9.0)],
+        under,
+        vec![(7.0, 23.0), (3.0, 19.0), (7.0, 15.0)],
+    ]
+}
+
+/// Clockwise from `start`, in degrees from the right.
+fn arc((x, y): Point, radius: f32, start: f32, sweep: f32) -> impl Iterator<Item = Point> {
+    (0..=ARC_STEPS).map(move |step| {
+        let angle = start + sweep * step as f32 / ARC_STEPS as f32;
+        let (sin, cos) = angle.to_radians().sin_cos();
+        (x + radius * cos, y + radius * sin)
+    })
+}
+
+/// The sides of a closed shape.
 fn edges(outline: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
     let following = outline.iter().cycle().skip(1);
     outline.iter().copied().zip(following.copied())
@@ -123,8 +167,9 @@ fn is_inside(outline: &[Point], (x, y): Point) -> bool {
         == 1
 }
 
-fn near_outline(outline: &[Point], (x, y): Point) -> bool {
-    edges(outline).any(|((ax, ay), (bx, by))| {
+fn near_line(line: &[Point], (x, y): Point) -> bool {
+    line.windows(2).any(|ends| {
+        let ((ax, ay), (bx, by)) = (ends[0], ends[1]);
         let (dx, dy) = (bx - ax, by - ay);
         let along = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(f32::EPSILON);
         let along = along.clamp(0.0, 1.0);
@@ -176,10 +221,27 @@ mod tests {
     }
 
     #[test]
+    fn each_repeat_mode_looks_different() {
+        let off = draw(Glyph::RepeatOff, SIZE, WHITE);
+        let all = draw(Glyph::RepeatAll, SIZE, WHITE);
+        let one = draw(Glyph::RepeatOne, SIZE, WHITE);
+        // On the line along the top, which all three have.
+        assert!(alpha(&off, 12, 4) < alpha(&all, 12, 4));
+        assert_eq!(alpha(&one, 12, 4), alpha(&all, 12, 4));
+        // In the middle, where only repeat one has its "1".
+        assert_eq!(alpha(&all, 11, 12), 0);
+        assert_eq!(alpha(&one, 11, 12), 255);
+    }
+
+    #[test]
     fn every_icon_is_visible_and_stays_clear_of_the_corners() {
         for glyph in Glyph::ALL {
             let pixels = draw(glyph, SIZE, WHITE);
-            assert!(pixels.chunks(4).any(|pixel| pixel[3] == 255), "{glyph:?}");
+            let strongest = (255.0 * glyph.opacity()) as u8;
+            assert!(
+                pixels.chunks(4).any(|pixel| pixel[3] == strongest),
+                "{glyph:?}"
+            );
             for (x, y) in [(0, 0), (23, 0), (0, 23), (23, 23)] {
                 assert_eq!(alpha(&pixels, x, y), 0, "{glyph:?}");
             }
