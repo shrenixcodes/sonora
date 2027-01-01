@@ -20,6 +20,7 @@
     "allow-set-audio-output-device",
     "allow-discord-set-activity",
     "allow-discord-clear-activity",
+    "allow-set-taskbar-buttons",
     "allow-ytm-control",
     "allow-ytm-set-signin-visible",
     "allow-ytm-sign-out",
