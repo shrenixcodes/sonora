@@ -7,7 +7,7 @@ All notable changes to Sonora are documented in this file.
 ## [Unreleased]
 
 ### Taskbar
-- Hover over Sonora on the taskbar to like the song, go back, play or pause, and skip, right under the preview. It works while Sonora is minimized too, and the heart and the play button show the current song.
+- Hover over Sonora on the taskbar to like the song, go back, play or pause, skip, and change repeat, right under the preview. It works while Sonora is minimized too, and the heart, play, and repeat buttons show how things stand.
 
 ---
 

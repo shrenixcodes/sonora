@@ -26,6 +26,7 @@ describe("the buttons under the taskbar preview", () => {
       isLiked: true,
       isPlaying: true,
       canSkip: true,
+      repeat: "off",
     });
     expect(taskbarButtons({ ...playing, status: "paused" }, () => false)).toMatchObject({
       isLiked: false,
@@ -72,6 +73,11 @@ describe("the buttons under the taskbar preview", () => {
       playerEngine.emit("stateChange", state);
       expect(sent()).toHaveLength(2);
       expect(sent()[1].isPlaying).toBe(false);
+
+      state = { ...state, repeat: "one" };
+      playerEngine.emit("stateChange", state);
+      expect(sent()).toHaveLength(3);
+      expect(sent()[2].repeat).toBe("one");
     });
 
     it("show a like made anywhere in Sonora", () => {
@@ -86,6 +92,7 @@ describe("the buttons under the taskbar preview", () => {
         previous: vi.spyOn(playerEngine, "previous").mockImplementation(() => {}),
         "play-pause": vi.spyOn(playerEngine, "togglePlay").mockImplementation(() => {}),
         next: vi.spyOn(playerEngine, "next").mockImplementation(() => {}),
+        repeat: vi.spyOn(playerEngine, "cycleRepeat").mockImplementation(() => {}),
       };
       const [event, press] = listen.mock.calls[0];
       expect(event).toBe("sonora://taskbar-button");

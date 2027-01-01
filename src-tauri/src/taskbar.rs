@@ -1,4 +1,4 @@
-//! Like, Previous, Play/Pause and Next under Sonora's preview on the taskbar.
+//! Like, Previous, Play/Pause, Next and Repeat under Sonora's preview on the taskbar.
 //!
 //! The interface says what the buttons should show (src/lib/taskbar.ts) and is
 //! told which one was pressed. Windows only takes the buttons once it has made
@@ -7,6 +7,16 @@
 
 use serde::Deserialize;
 use tauri::{AppHandle, Runtime, WebviewWindow};
+
+/// As `RepeatMode` in src/types/music.ts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Repeat {
+    #[default]
+    Off,
+    All,
+    One,
+}
 
 /// What the buttons show, as the interface last said.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -17,6 +27,7 @@ pub struct TaskbarButtons {
     is_playing: bool,
     /// False during an ad, which has to play out.
     can_skip: bool,
+    repeat: Repeat,
 }
 
 #[tauri::command]
@@ -61,7 +72,7 @@ mod native {
     };
     use windows::core::w;
 
-    use super::TaskbarButtons;
+    use super::{Repeat, TaskbarButtons};
     use crate::taskbar_icons::{Glyph, draw};
 
     /// Told apart from the window state handler in window_mode.rs.
@@ -97,9 +108,9 @@ mod native {
     }
 
     /// What `PRESSED_EVENT` reports, in the order of `row`.
-    pub(super) const NAMES: [&str; 4] = ["like", "previous", "play-pause", "next"];
+    pub(super) const NAMES: [&str; 5] = ["like", "previous", "play-pause", "next", "repeat"];
 
-    pub(super) fn row(buttons: TaskbarButtons) -> [Button; 4] {
+    pub(super) fn row(buttons: TaskbarButtons) -> [Button; 5] {
         let button = |glyph, tooltip, enabled| Button {
             glyph,
             tooltip,
@@ -118,6 +129,11 @@ mod native {
                 button(Glyph::Play, "Play", true)
             },
             button(Glyph::Next, "Next", buttons.can_skip),
+            match buttons.repeat {
+                Repeat::Off => button(Glyph::RepeatOff, "Repeat: Off", true),
+                Repeat::All => button(Glyph::RepeatAll, "Repeat: All", true),
+                Repeat::One => button(Glyph::RepeatOne, "Repeat: One", true),
+            },
         ]
     }
 
@@ -350,8 +366,8 @@ mod native {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::TaskbarButtons;
     use super::native::{Button, NAMES, pressed_button, row};
+    use super::{Repeat, TaskbarButtons};
     use crate::taskbar_icons::Glyph;
     use windows::Win32::UI::Shell::THBN_CLICKED;
     use windows::Win32::UI::WindowsAndMessaging::{WM_COMMAND, WM_SIZE};
@@ -361,6 +377,7 @@ mod tests {
         is_liked: false,
         is_playing: true,
         can_skip: true,
+        repeat: Repeat::Off,
     };
 
     fn click(id: usize) -> usize {
@@ -369,7 +386,8 @@ mod tests {
 
     #[test]
     fn reads_what_the_interface_sends() {
-        let sent = r#"{"hasTrack":true,"isLiked":false,"isPlaying":true,"canSkip":true}"#;
+        let sent =
+            r#"{"hasTrack":true,"isLiked":false,"isPlaying":true,"canSkip":true,"repeat":"off"}"#;
         assert_eq!(
             serde_json::from_str::<TaskbarButtons>(sent).unwrap(),
             PLAYING
@@ -378,14 +396,14 @@ mod tests {
 
     #[test]
     fn shows_what_a_press_would_do() {
-        let [like, _, play_pause, _] = row(PLAYING);
+        let [like, _, play_pause, ..] = row(PLAYING);
         assert_eq!((like.glyph, like.tooltip), (Glyph::Like, "Like"));
         assert_eq!(
             (play_pause.glyph, play_pause.tooltip),
             (Glyph::Pause, "Pause")
         );
 
-        let [like, _, play_pause, _] = row(TaskbarButtons {
+        let [like, _, play_pause, ..] = row(TaskbarButtons {
             is_liked: true,
             is_playing: false,
             ..PLAYING
@@ -398,13 +416,28 @@ mod tests {
     }
 
     #[test]
+    fn repeat_shows_the_mode_it_is_in() {
+        for (sent, glyph, tooltip) in [
+            (r#""off""#, Glyph::RepeatOff, "Repeat: Off"),
+            (r#""all""#, Glyph::RepeatAll, "Repeat: All"),
+            (r#""one""#, Glyph::RepeatOne, "Repeat: One"),
+        ] {
+            let [.., repeat] = row(TaskbarButtons {
+                repeat: serde_json::from_str(sent).unwrap(),
+                ..PLAYING
+            });
+            assert_eq!((repeat.glyph, repeat.tooltip), (glyph, tooltip));
+        }
+    }
+
+    #[test]
     fn skipping_waits_for_an_ad_to_end() {
         let enabled = row(TaskbarButtons {
             can_skip: false,
             ..PLAYING
         })
         .map(|button: Button| button.enabled);
-        assert_eq!(enabled, [true, false, true, false]);
+        assert_eq!(enabled, [true, false, true, false, true]);
     }
 
     #[test]
