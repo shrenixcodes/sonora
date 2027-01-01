@@ -1,6 +1,6 @@
 {
   "productName": "Sonora",
-  "version": "0.12.37",
+  "version": "0.12.38",
   "identifier": "com.sonora.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
