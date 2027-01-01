@@ -6,9 +6,16 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.12.38] – 2027-01-01
+
 ### Discord
 - With two accounts signed in to Discord, the song now shows on both. It used to go to only one of them, often not the one you were looking at, so it seemed that nothing was shared.
 - After switching accounts in Discord the song comes back by itself. Discord ends the connection then, but Sonora did not notice and kept sending songs nobody received until it was restarted.
+
+### Maintenance
+- The bundled ad filter lists are refreshed to 1 Jan 2027.
 
 ---
 
