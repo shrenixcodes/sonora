@@ -87,6 +87,7 @@ Color tokens, presets, and capture guidelines live in [DESIGN.md](DESIGN.md), [d
 - **Queue & Song Radio:** Persistent player dock with elastic seek bar, **Up Next** side drawer with grip-handle drag reordering, **Autoplay Next**, shuffle/repeat (`Off`, `All`, `One`), and **Song Radio** (queues up to 25 YouTube Music recommendations and replenishes automatically).
 - **Song Context Menu & Local Playlists:** Right-click (or press `Shift+F10` / `ContextMenu`) on tracks to **Play Next**, **Add to Queue**, **Add to Playlist**, **Start Song Radio**, **Go to Artist**, **Go to Album**, or **Copy Link**. Local Sonora playlists and history are stored separately from YouTube Music account playlists, while liked songs and history sync when signed in.
 - **Windows Media Controls (SMTC):** Supports keyboard hardware media keys and Windows lock-screen / overlay transport controls.
+- **Taskbar Preview Buttons:** Like, Previous, Play/Pause, and Next under the preview shown when hovering over Sonora on the taskbar, also while it is minimized.
 
 ### Lyrics & Now Playing
 - **Synchronized Lyrics:** Fetches timed and plain lyrics from [LRCLIB](https://lrclib.net/) with click-to-seek navigation and configurable text sizes (`Small`, `Medium`, `Large`, or `Off` for centered enlarged artwork). Instrumental breaks show dots that fill until the next line, and a `−0.5` / `+0.5` timing nudge beside the quality label shifts lyrics that run early or late, remembered per song.

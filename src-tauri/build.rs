@@ -13,6 +13,7 @@ const APP_COMMANDS: &[&str] = &[
     "set_audio_output_device",
     "discord_set_activity",
     "discord_clear_activity",
+    "set_taskbar_buttons",
     "ytm_report",
     "ytm_control",
     "ytm_set_signin_visible",

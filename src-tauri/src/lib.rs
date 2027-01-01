@@ -5,6 +5,9 @@ mod commands;
 mod discord;
 mod page_output;
 mod shared_profile;
+mod taskbar;
+#[cfg(windows)]
+mod taskbar_icons;
 mod updater;
 mod webview_memory;
 mod window_mode;
@@ -33,6 +36,7 @@ pub fn run() {
             audio_devices::set_audio_output_device,
             discord::discord_set_activity,
             discord::discord_clear_activity,
+            taskbar::set_taskbar_buttons,
             ytm::ytm_report,
             ytm::ytm_control,
             ytm::ytm_set_signin_visible,
@@ -66,6 +70,7 @@ pub fn run() {
             window_mode::start_click_through_sampler(app.handle());
             if let Some(window) = app.get_webview_window("main") {
                 window_mode::install_window_state_handler(&window);
+                taskbar::install(&window);
                 if let Some(icon) = app.default_window_icon() {
                     let _ = window.set_icon(icon.clone());
                 }

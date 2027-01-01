@@ -17,6 +17,7 @@ import { AmbientArtwork, applyAmbience, syncShellAccent } from "@/lib/ambience";
 import { initWindowMode } from "@/lib/window-mode";
 import { markRenderTier } from "@/lib/render-tier";
 import { discordRpc } from "@/lib/discord-rpc";
+import { initTaskbarButtons } from "@/lib/taskbar";
 import { searchQuery } from "@/lib/search-query";
 import { account } from "@/lib/ytm/account";
 import { likes } from "@/lib/likes";
@@ -75,6 +76,7 @@ function init(): void {
   app.appendChild(player);
   queuePanel.init();
   discordRpc.init();
+  initTaskbarButtons();
   initRestoreAnimation();
   initRubberbandUX();
   initLaunchUpdateCheck();
