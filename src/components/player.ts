@@ -15,6 +15,7 @@ import { likes } from "@/lib/likes";
 import { router } from "@/lib/router";
 import { shouldReduceMotion } from "@/lib/visuals/motion";
 import { queuePanel } from "@/components/queue-panel";
+import { measureRefreshRate } from "@/lib/refresh-rate";
 import type { Track, PlaybackState } from "@/types/music";
 
 /** One wheel notch or arrow key on the progress bar. */
@@ -27,11 +28,36 @@ const VOLUME_STEP = 0.05;
 const MARQUEE_OVERFLOW_THRESHOLD_PX = 2;
 /** Target horizontal scroll speed (px/s) used to compute marquee duration. */
 const MARQUEE_SPEED_PX_PER_SEC = 28;
+/** The share of a marquee cycle spent moving one way; see player-marquee-bounce. */
+const MARQUEE_LEG = 0.3;
+/** About how often a moving title is redrawn. Every redraw also redraws the whole transparent window. */
+const MARQUEE_UPDATES_PER_SEC = 60;
 
 function createMarqueeLine(initialText: string): { viewport: HTMLElement; text: HTMLElement } {
   const text = el("span", { className: "player__marquee-text", text: initialText });
   const viewport = el("span", { className: "player__marquee-viewport", children: [text] });
   return { viewport, text };
+}
+
+/**
+ * The timing of a marquee on a screen with this refresh rate: on every second
+ * refresh at 144 Hz, every third at 165 Hz, and smooth where the screen itself
+ * is no faster than that. Whole refreshes keep the movement even.
+ */
+export function marqueeTiming(durationSeconds: number, refreshRate: number): string {
+  const refreshesPerUpdate = Math.round(refreshRate / MARQUEE_UPDATES_PER_SEC);
+  if (refreshesPerUpdate < 2) return "linear";
+  return `steps(${Math.round((durationSeconds * MARQUEE_LEG * refreshRate) / refreshesPerUpdate)})`;
+}
+
+/** The title rests before it moves, so the screen is measured before this can be seen. */
+function paceMarquee(viewportEl: HTMLElement, durationSeconds: number): void {
+  if (typeof requestAnimationFrame !== "function") return;
+  void measureRefreshRate().then((rate) => {
+    // Another title may have taken its place meanwhile.
+    if (viewportEl.style.getPropertyValue("--marquee-duration") !== `${durationSeconds}s`) return;
+    viewportEl.style.setProperty("--marquee-timing", marqueeTiming(durationSeconds, rate));
+  });
 }
 
 /** Updates marquee scroll metrics when a metadata line overflows its clipped viewport. */
@@ -56,6 +82,7 @@ function syncMarquee(viewportEl: HTMLElement, textEl: HTMLElement, reset = false
     viewportEl.style.setProperty("--marquee-shift", `-${overflow}px`);
     viewportEl.style.setProperty("--marquee-duration", `${durationSeconds}s`);
     viewportEl.classList.add("is-scrolling");
+    paceMarquee(viewportEl, durationSeconds);
     return;
   }
 

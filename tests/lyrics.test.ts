@@ -186,6 +186,17 @@ describe("LyricsController instrumental breaks", () => {
   const progressOf = (container: HTMLElement, index: number) =>
     container.querySelector<HTMLElement>(`.lyrics__line[data-index="${index}"]`)!.style.getPropertyValue("--pause-progress");
 
+  it("draws only the longer breaks in small steps, so that short ones still fill smoothly", () => {
+    const container = document.createElement("div");
+    const controller = new LyricsController();
+    controller.bindContainer(container);
+    controller.setLyrics(parseLrc("[00:01.00]Before\n[00:04.00]\n[00:07.00]Middle\n[00:10.00]\n[00:18.00]After"));
+    const long = [...container.querySelectorAll(".lyrics__line--pause")].map((line) =>
+      line.classList.contains("lyrics__line--long-pause"),
+    );
+    expect(long).toEqual([false, true]);
+  });
+
   it("shows blank and note-only lines as dots that fill across the break", () => {
     const container = document.createElement("div");
     const controller = new LyricsController();

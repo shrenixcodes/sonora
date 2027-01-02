@@ -238,6 +238,27 @@ describe("Now Playing lyrics timing nudge", () => {
     expect(group.hidden).toBe(true);
   });
 
+  it("holds the lyrics' pause dots still while the music is paused", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const state = { ...playerEngine.currentState, offline: false };
+    vi.spyOn(playerEngine, "currentState", "get").mockReturnValue({ ...state, status: "paused" });
+    renderNowPlaying(container);
+    const still = () => container.querySelector(".now-playing")!.classList.contains("now-playing--still");
+    expect(still()).toBe(true);
+
+    playerEngine.emit("stateChange", { ...state, status: "playing" });
+    expect(still()).toBe(false);
+    // Between two songs: not a pause.
+    playerEngine.emit("stateChange", { ...state, status: "loading" });
+    expect(still()).toBe(false);
+    playerEngine.emit("stateChange", { ...state, status: "paused" });
+    expect(still()).toBe(true);
+
+    const css = readFileSync(path.resolve(import.meta.dirname, "../src/styles/now-playing.css"), "utf8");
+    expect(css).toMatch(/\.now-playing--still [^{]*\.lyrics__pause[^{]*\{\s*animation-play-state: paused;/);
+  });
+
   it("clips floating ambient artwork and Now Playing inside the 1px stage border without color bleed", () => {
     const globalCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/global.css"), "utf8");
     const floatingCss = readFileSync(path.resolve(import.meta.dirname, "../src/styles/floating.css"), "utf8");

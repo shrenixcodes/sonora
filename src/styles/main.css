@@ -868,6 +868,10 @@
   height: 56px;
 }
 
+:root[data-out-of-sight] .skeleton {
+  animation-play-state: paused;
+}
+
 @keyframes skeleton-pulse {
   50% {
     opacity: 0.5;

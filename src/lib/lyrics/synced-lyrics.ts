@@ -59,6 +59,8 @@ const PAUSE_DOTS = 3;
 const INTRO_BREAK_MIN_MS = 5000;
 /** Lines fade with distance from the one playing; past this many they all look the same. */
 const MAX_LINE_DISTANCE = 5;
+/** From this length on, a break's dots fill slowly enough to be drawn in small steps (now-playing.css). */
+const LONG_PAUSE_MS = 6000;
 
 /** A synced line with no words, or only music notes, marks an instrumental break. */
 export function isPauseLine(text: string): boolean {
@@ -247,6 +249,9 @@ export class LyricsController {
       p.dataset.index = String(index);
       if (this.data?.isSynced && isPauseLine(line.text)) {
         p.classList.add("lyrics__line--pause");
+        const next = this.data.lines[index + 1];
+        // A break nothing follows never fills, so it has nothing to glide.
+        p.classList.toggle("lyrics__line--long-pause", !next || next.timeMs - line.timeMs >= LONG_PAUSE_MS);
         const label = document.createElement("span");
         label.className = "visually-hidden";
         label.textContent = "Instrumental";

@@ -65,9 +65,8 @@ export function renderNowPlaying(container: HTMLElement): void {
   if (openingPalette) visualEngine.setPalette(openingPalette);
   // Loading counts as playing so the visuals do not stall between tracks.
   // Waiting for the connection does not: that can take hours.
-  const visualsFollowPlayback = ({ status, offline }: PlaybackState) =>
-    visualEngine.setPlaybackActive(status === "playing" || (status === "loading" && !offline));
-  visualsFollowPlayback(playerEngine.currentState);
+  const isMoving = ({ status, offline }: PlaybackState) =>
+    status === "playing" || (status === "loading" && !offline);
 
   // ── Top Bar Controls ────────────────────────────────────
   const closeBtn = el("button", {
@@ -398,6 +397,12 @@ export function renderNowPlaying(container: HTMLElement): void {
     attrs: { "data-lyrics-size": lyricsSize },
     children: [canvas, scrim, content],
   });
+
+  const visualsFollowPlayback = (state: PlaybackState) => {
+    visualEngine.setPlaybackActive(isMoving(state));
+    nowPlayingRoot.classList.toggle("now-playing--still", !isMoving(state));
+  };
+  visualsFollowPlayback(playerEngine.currentState);
 
   container.appendChild(nowPlayingRoot);
   const wasConnected = nowPlayingRoot.isConnected;

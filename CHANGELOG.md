@@ -6,6 +6,12 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+### Lighter on your PC
+- Sonora stops drawing while it is minimized. Windows never told it that it was out of sight, so the moving background and the lyrics kept going at the screen's full rate.
+- Instrumental breaks in the lyrics take about half the processor time they did, and next to none while the song is paused. The three dots looked small, but kept redrawing the whole window.
+- Long titles scroll for about a third less processor time on fast screens (120 Hz and up).
+- "Up next" is only built while it is open, which skips rebuilding hundreds of hidden rows at every song change in a long playlist.
+
 ---
 
 ## [0.13.5] – 2027-01-02

@@ -39,6 +39,7 @@ import { renderSettings } from "@/views/settings";
 import { renderNowPlaying } from "@/views/now-playing";
 
 import { themeManager } from "@/lib/theme";
+import { initWindowSight } from "@/lib/window-sight";
 import { applyAccent } from "@/lib/accent";
 import type { ArtworkPalette } from "@/lib/visuals/color-extractor";
 import { initRestoreAnimation, setLiquidPalette, triggerRestoreAnimation, type RevealMode } from "@/lib/visuals/symbiote";
@@ -109,6 +110,7 @@ function init(): void {
     });
 
   markRenderTier();
+  initWindowSight();
 
   // Register routes
   router
