@@ -18,6 +18,7 @@
 
 import type { AmbientVisualMode } from "@/types/music";
 import type { ArtworkPalette } from "./color-extractor";
+import { isOutOfSight, onSightChange } from "@/lib/window-sight";
 
 const VERTEX_SHADER_SRC = `
   attribute vec2 a_position;
@@ -207,11 +208,12 @@ export class AmbientVisualRenderer {
       }
     } else if (this.pausedForMorph) {
       this.pausedForMorph = false;
-      if (!document.hidden) this.resume();
+      if (!isOutOfSight()) this.resume();
     }
   };
-  private readonly onVisibilityChange = () => {
-    if (document.hidden) {
+  private stopWatchingSight: (() => void) | null = null;
+  private readonly followSight = () => {
+    if (isOutOfSight()) {
       this.pause();
     } else {
       this.resume();
@@ -237,7 +239,7 @@ export class AmbientVisualRenderer {
     this.contextLost = false;
     this.initBuffers();
     this.setMode(this.mode);
-    if (document.hidden || this.pausedForMorph) this.pause();
+    if (isOutOfSight() || this.pausedForMorph) this.pause();
   };
   private paletteConverged = false;
   /** False while the music is paused; animated modes then hold still once colors settle. */
@@ -298,7 +300,7 @@ export class AmbientVisualRenderer {
     }
 
     // Pause when app is hidden/minimized
-    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopWatchingSight = onSightChange(this.followSight);
 
     // Check reduced motion preference
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -396,7 +398,7 @@ export class AmbientVisualRenderer {
   /** Runs frames until new colors settle, for a renderer that is otherwise holding still. */
   private wakeStaticMode(): void {
     this.paletteConverged = false;
-    if (this.canHoldStill() && !this.isRunning && this.gl && !document.hidden && !this.pausedForMorph) {
+    if (this.canHoldStill() && !this.isRunning && this.gl && !isOutOfSight() && !this.pausedForMorph) {
       this.resume();
     }
   }
@@ -408,7 +410,7 @@ export class AmbientVisualRenderer {
   setPlaybackActive(active: boolean): void {
     if (this.playbackActive === active) return;
     this.playbackActive = active;
-    if (active && !this.isRunning && this.gl && !document.hidden && !this.pausedForMorph) {
+    if (active && !this.isRunning && this.gl && !isOutOfSight() && !this.pausedForMorph) {
       this.resume();
     }
   }
@@ -471,6 +473,8 @@ export class AmbientVisualRenderer {
         (palette.rgbDominant[2] * 0.2) / 255,
       ],
     };
+    // No frames run to fade them in while nobody is looking; be ready with them instead.
+    if (isOutOfSight()) this.currentPalette = clonePaletteColors(this.targetPalette);
     this.wakeStaticMode();
   }
 
@@ -606,7 +610,8 @@ export class AmbientVisualRenderer {
   destroy(): void {
     this.pause();
     window.removeEventListener("resize", this.onWindowResize);
-    document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    this.stopWatchingSight?.();
+    this.stopWatchingSight = null;
     window.removeEventListener("sonora:window-morph", this.onWindowMorph);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
