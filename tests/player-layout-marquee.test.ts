@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createPlayer } from "../src/components/player";
+import { createPlayer, marqueeTiming } from "../src/components/player";
+import { rateFromFrames } from "../src/lib/refresh-rate";
 import { playerEngine } from "../src/lib/playback/engine";
 import { storage } from "../src/lib/storage";
 import type { PlaybackState, Track } from "../src/types/music";
@@ -168,6 +169,27 @@ describe("Player responsive CSS & metadata marquee", () => {
     expect(titleViewport.classList.contains("is-scrolling")).toBe(false);
     expect(titleViewport.style.getPropertyValue("--marquee-shift")).toBe("");
     expect(artistViewport.classList.contains("is-scrolling")).toBe(false);
+  });
+
+  it("moves on whole refreshes of a fast screen, and smoothly on an ordinary one", () => {
+    expect(marqueeTiming(5, 60)).toBe("linear");
+    expect(marqueeTiming(5, 75)).toBe("linear");
+    expect(marqueeTiming(5, 144)).toBe("steps(108)"); // 72 a second for 1.5 s
+    expect(marqueeTiming(5, 165)).toBe("steps(83)"); // 55 a second
+    expect(marqueeTiming(5, 240)).toBe("steps(90)"); // 60 a second
+
+    const frames = (gap: number, count = 20) => Array.from({ length: count }, (_, i) => i * gap);
+    expect(rateFromFrames(frames(1000 / 144))).toBeCloseTo(144);
+    const dropped = frames(1000 / 144).filter((_, i) => i !== 5 && i !== 6 && i !== 12);
+    expect(rateFromFrames(dropped)).toBeCloseTo(144);
+    expect(rateFromFrames([0])).toBe(60);
+
+    // The same number of steps serves both ways, so both must take the share it is worked out for.
+    const css = fs.readFileSync(path.resolve("src/styles/player.css"), "utf8");
+    const keyframes = css.slice(css.indexOf("@keyframes player-marquee-bounce")).match(/\d+%(?=, \d+%)|\d+%(?= \{)/g)!;
+    const [, leave, arrive, goBack, home] = keyframes.map((stop) => parseInt(stop, 10));
+    expect(arrive - leave).toBe(30);
+    expect(home - goBack).toBe(30);
   });
 
   it("updates marquee for status messages and disables scrolling under reduced motion", () => {

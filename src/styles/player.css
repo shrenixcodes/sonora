@@ -135,7 +135,14 @@
 }
 
 .player__marquee-viewport.is-scrolling .player__marquee-text {
-  animation: player-marquee-bounce var(--marquee-duration, 8s) linear infinite;
+  /* On fast screens player.ts sets a stepped timing: a linear one redraws the
+     whole window at 144 Hz and up for as long as the title is shown. */
+  animation: player-marquee-bounce var(--marquee-duration, 8s) var(--marquee-timing, linear) infinite;
+}
+
+/* Minimized: nobody is reading it. */
+:root[data-out-of-sight] .player__marquee-viewport.is-scrolling .player__marquee-text {
+  animation-play-state: paused;
 }
 
 .player__title:hover .player__marquee-viewport.is-scrolling .player__marquee-text,
@@ -145,6 +152,7 @@
   animation-play-state: paused;
 }
 
+/* Both ways take 30% of the cycle, as the steps are the same number each way. */
 @keyframes player-marquee-bounce {
   0%, 18% {
     transform: translateX(0);
@@ -152,7 +160,7 @@
   48%, 68% {
     transform: translateX(var(--marquee-shift, 0px));
   }
-  96%, 100% {
+  98%, 100% {
     transform: translateX(0);
   }
 }
