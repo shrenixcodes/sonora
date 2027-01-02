@@ -95,6 +95,14 @@ export function createQueuePanel(): HTMLElement {
     const upcoming = playerEngine.upcoming;
     const songs = [current, ...upcoming];
     if (shown?.length === songs.length && songs.every((song, i) => song === shown?.[i])) return;
+    // Nobody sees the rows of a closed panel, and a long queue has thousands of
+    // elements: drop them rather than rebuild them at every song change.
+    const app = panel.closest("#app");
+    if (app && !app.classList.contains(OPEN_CLASS)) {
+      shown = null;
+      listContent.replaceChildren();
+      return;
+    }
     shown = songs;
     count.textContent = upcoming.length > 0 ? `${upcoming.length} ${upcoming.length === 1 ? "song" : "songs"}` : "";
 
@@ -116,6 +124,7 @@ export function createQueuePanel(): HTMLElement {
   // The panel lives for the whole session, so these listeners never need removing.
   playerEngine.on("trackChange", render);
   playerEngine.on("queueChange", render);
+  queuePanel.on("change", render);
   render();
 
   return panel;

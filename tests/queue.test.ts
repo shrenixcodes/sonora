@@ -305,6 +305,42 @@ describe("createQueuePanel", () => {
     }
   });
 
+  it("builds no rows for song changes while closed, and shows the current list once opened", () => {
+    const current = vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
+    const upcoming = vi.spyOn(playerEngine, "upcoming", "get").mockReturnValue(tracks.slice(1, 4));
+    const app = document.createElement("div");
+    app.id = "app";
+    document.body.appendChild(app);
+    try {
+      const panel = createQueuePanel();
+      app.appendChild(panel);
+      const titles = () => [...panel.querySelectorAll(".queue-row__title")].map((title) => title.textContent);
+      if (!queuePanel.isOpen) queuePanel.toggle();
+      const row = panel.querySelector(".queue-row");
+
+      // Closing and opening again with the same songs keeps the rows, and so the place in the list.
+      queuePanel.toggle();
+      queuePanel.toggle();
+      expect(panel.querySelector(".queue-row")).toBe(row);
+
+      queuePanel.toggle();
+      current.mockReturnValue(tracks[1]);
+      upcoming.mockReturnValue(tracks.slice(2, 4));
+      playerEngine.emit("trackChange", tracks[1]);
+      playerEngine.emit("queueChange", tracks);
+      expect(titles()).toEqual([]);
+
+      queuePanel.toggle();
+      expect(titles()).toEqual(["b", "c", "d"]);
+      expect(panel.querySelector(".queue-panel__count")?.textContent).toBe("2 songs");
+    } finally {
+      if (queuePanel.isOpen) queuePanel.toggle();
+      app.remove();
+      current.mockRestore();
+      upcoming.mockRestore();
+    }
+  });
+
   it("plays a row after slight pointer movement and reorders only from its grip", () => {
     vi.useFakeTimers();
     const current = vi.spyOn(playerEngine, "currentTrack", "get").mockReturnValue(tracks[0]);
