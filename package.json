@@ -1,6 +1,6 @@
 {
   "name": "sonora",
-  "version": "0.12.38",
+  "version": "0.13.5",
   "description": "An immersive YouTube Music desktop client for Windows",
   "type": "module",
   "scripts": {
