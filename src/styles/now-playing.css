@@ -410,14 +410,41 @@
   box-shadow: 0 0 calc(14px * var(--dot-fill)) color-mix(in oklab, var(--color-accent) 70%, transparent);
 }
 
+/* In a longer break the dots fill so slowly that a few small steps look the
+   same. Gliding never ends before the next update starts, so it redrew the
+   whole window at the screen's own rate for the length of the break. The glow
+   glides only as it fades out afterwards: it cannot do so without repainting. */
+.lyrics__line--long-pause.lyrics__line--active .lyrics__pause-dot {
+  transition-property: opacity, transform;
+  transition-timing-function: steps(4);
+}
+
 .lyrics__line--pause.lyrics__line--active .lyrics__pause {
-  animation: lyrics-pause-breathe 2.4s var(--ease-out) infinite;
+  animation: lyrics-pause-breathe 2.4s infinite;
   transform-origin: left center;
 }
 
+/* The dots hold still while the music is paused, as the background does, and
+   while nobody can see them. */
+.now-playing--still .lyrics__line--pause.lyrics__line--active .lyrics__pause,
+:root[data-out-of-sight] .lyrics__line--pause.lyrics__line--active .lyrics__pause {
+  animation-play-state: paused;
+}
+
+/* --ease-out each way, drawn in steps of about a pixel or less: some 17 redraws
+   a second instead of one per screen refresh. */
 @keyframes lyrics-pause-breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.12); }
+  0% { transform: scale(1); animation-timing-function: steps(8); }
+  5% { transform: scale(1.0593); animation-timing-function: steps(5); }
+  10% { transform: scale(1.0903); animation-timing-function: steps(4); }
+  17.5% { transform: scale(1.1096); animation-timing-function: steps(3); }
+  30% { transform: scale(1.1186); animation-timing-function: step-end; }
+  50% { transform: scale(1.12); animation-timing-function: steps(8); }
+  55% { transform: scale(1.0607); animation-timing-function: steps(5); }
+  60% { transform: scale(1.0297); animation-timing-function: steps(4); }
+  67.5% { transform: scale(1.0104); animation-timing-function: steps(3); }
+  80% { transform: scale(1.0014); animation-timing-function: step-end; }
+  100% { transform: scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
