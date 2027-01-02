@@ -6,6 +6,10 @@ All notable changes to Sonora are documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [0.13.5] – 2027-01-02
+
 ### Taskbar
 - Hover over Sonora on the taskbar to like the song, go back, play or pause, skip, and change repeat, right under the preview. It works while Sonora is minimized too, and the heart, play, and repeat buttons show how things stand.
 - The preview no longer has a thin line across it when the taskbar is set to hide itself.
